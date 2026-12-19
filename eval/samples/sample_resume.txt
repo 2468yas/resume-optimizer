@@ -1,0 +1,21 @@
+Alex Rivera
+alex@example.com | github.com/example
+
+EDUCATION
+State University - B.S. Computer Science, Expected 2028
+Relevant Coursework: Data Structures, Algorithms, Operating Systems
+
+TECHNICAL SKILLS
+Languages: Python, Java, JS, SQL, HTML/CSS
+Tools: Git, Docker, Postgres, React, Node, Linux
+
+EXPERIENCE
+Software Engineering Intern - Example Corp (Summer 2026)
+• Built RESTful endpoints in Node.js and Express serving 2k daily users
+• Wrote unit tests with pytest and cut regression bugs by 30%
+• Containerized the service with Docker and deployed it on AWS
+
+PROJECTS
+Study Buddy - matches students into study groups
+• Designed a matching algorithm in Python that scores schedule overlap
+• Built the React frontend and a Postgres schema for users and courses

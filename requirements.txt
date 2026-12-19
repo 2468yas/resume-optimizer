@@ -1,2 +1,8 @@
-sentence-transformers
+# parsing
+pdfplumber
+python-docx
+# nlp / scoring
 scikit-learn
+sentence-transformers
+# dev
+pytest

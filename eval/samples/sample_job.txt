@@ -1,0 +1,23 @@
+Software Engineer Intern - Backend Platform
+
+About the role
+You'll join the platform team building the backend services that power our payments product.
+Our services are written in Python and Go and run on Kubernetes in AWS.
+
+What you'll do
+- Design and build backend services and REST APIs used by millions of customers
+- Write well-tested code and take part in code reviews
+- Improve reliability and observability of payments services
+- Work with PostgreSQL and Redis to store and cache payments data
+- Help scale our distributed systems to handle more traffic with low latency
+
+Requirements
+- Pursuing a BS in Computer Science or related field
+- Experience with Python, Java, or Go
+- Understanding of data structures, algorithms, and distributed systems
+- Familiarity with Docker, Kubernetes, and CI/CD
+- Experience writing unit tests
+
+Nice to have
+- Experience with payments, observability tooling, or low latency systems
+- Experience with Kafka

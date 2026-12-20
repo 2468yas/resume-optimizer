@@ -1,8 +1,13 @@
 # parsing
 pdfplumber
 python-docx
+# api
+fastapi
+uvicorn[standard]
+python-multipart
 # nlp / scoring
 scikit-learn
 sentence-transformers
 # dev
 pytest
+httpx  # FastAPI's TestClient needs it

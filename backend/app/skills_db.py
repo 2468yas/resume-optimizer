@@ -92,7 +92,10 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     # ---------- hpc / systems ----------
     "MPI": ("systems", ["openmpi"]),
     "OpenMP": ("systems", []),
-    "Parallel Computing": ("systems", ["parallel programming", "high performance computing", "hpc", "concurrency", "multithreading"]),
+    "Parallel Computing": (
+        "systems",
+        ["parallel programming", "high performance computing", "hpc", "concurrency", "multithreading"],
+    ),
     "Distributed Systems": ("systems", ["distributed computing"]),
     "Operating Systems": ("systems", []),
     "Networking": ("systems", ["tcp/ip", "computer networks"]),
@@ -103,9 +106,17 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     # ---------- practices / concepts ----------
     "Data Structures": ("concepts", ["data structures and algorithms", "dsa"]),
     "Algorithms": ("concepts", []),
-    "Object-Oriented Programming": ("concepts", ["oop", "object oriented programming", "object oriented design"]),
+    "Object-Oriented Programming": (
+        "concepts", ["oop", "object oriented programming", "object oriented design"],
+    ),
     "System Design": ("concepts", []),
-    "Unit Testing": ("practices", ["unit tests", "unit test", "well-tested", "pytest", "junit", "jest", "test-driven development", "tdd"]),
+    "Unit Testing": (
+        "practices",
+        [
+            "unit tests", "unit test", "well-tested", "pytest", "junit", "jest",
+            "test-driven development", "tdd",
+        ],
+    ),
     "Agile": ("practices", ["scrum", "kanban"]),
     "Debugging": ("practices", []),
     "Code Review": ("practices", ["code reviews"]),

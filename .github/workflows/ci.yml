@@ -1,0 +1,36 @@
+# CI: lint + tests on every push and pull request
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:  # lets you hit "Run workflow" by hand in the Actions tab
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # keep the other python versions running if one fails
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip  # reuse downloaded wheels between runs
+
+      - name: Install dependencies
+        # sentence-transformers pulls in torch; the CPU-only wheels are way smaller than
+        # the default CUDA ones and the tests never touch a GPU (or even load the model)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Tests (pytest)
+        run: python -m pytest -q

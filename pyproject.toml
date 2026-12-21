@@ -4,3 +4,8 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
+
+[tool.ruff.lint]
+# pinned on purpose so a new ruff release can't suddenly change what CI checks
+# E/W = pycodestyle, F = pyflakes (unused imports, undefined names...), I = import sorting
+select = ["E", "F", "W", "I"]

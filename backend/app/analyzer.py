@@ -41,7 +41,9 @@ def analyze(resume_text: str, job_text: str, top_k: int = 25) -> dict:
             job_word, resume_word = jhit.top_variant, rhit.top_variant
             row["synonym"] = job_word.lower() != resume_word.lower()
             if row["synonym"]:
-                row["tip"] = f'posting says "{job_word}", you wrote "{resume_word}" - consider using their wording'
+                row["tip"] = (
+                    f'posting says "{job_word}", you wrote "{resume_word}" - consider using their wording'
+                )
             matched.append(row)
         else:
             missing.append(row)
@@ -91,7 +93,9 @@ def analyze(resume_text: str, job_text: str, top_k: int = 25) -> dict:
 def _suggestions(missing_skills, missing_kw, matched_skills, sections) -> list[str]:
     tips = []
     for row in missing_skills[:5]:
-        tips.append(f'Add "{row["skill"]}" if you actually have it (posting mentions it {row["job_mentions"]}x)')
+        tips.append(
+            f'Add "{row["skill"]}" if you actually have it (posting mentions it {row["job_mentions"]}x)'
+        )
     for row in [m for m in matched_skills if m.get("synonym")][:3]:
         tips.append(row["tip"])
     if missing_kw:

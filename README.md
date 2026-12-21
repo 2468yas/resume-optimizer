@@ -1,5 +1,7 @@
 # Resume Optimizer
 
+[![CI](https://github.com/2468yas/resume-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/2468yas/resume-optimizer/actions/workflows/ci.yml)
+
 An NLP tool that compares your resume against a job posting and tells you exactly what's missing: skills, keywords, wording, and sections. Built to beat the "did an ATS even read my resume" problem.
 
 ## What it does right now
@@ -11,6 +13,7 @@ An NLP tool that compares your resume against a job posting and tells you exactl
 - **Scores coverage** (skills + keywords, weighted by how much the posting cares) and gives concrete suggestions
 - **REST API** (FastAPI): upload a resume (PDF/DOCX/TXT) or paste it as text, send the job posting, get the full report back as JSON. Interactive docs at `/docs`
 - **Semantic matcher** (`matcher.py`): sentence embeddings match each job requirement to your closest bullet and find weak spots that keyword matching misses
+- **CI** (GitHub Actions): every push and PR runs `ruff check` + the pytest suite on Python 3.11, 3.12 and 3.13
 
 ## Quick start
 
@@ -83,6 +86,7 @@ backend/app/
   main.py        FastAPI app (/health, /analyze, /analyze/text)
   matcher.py     embedding-based requirement <-> bullet matching
   cli.py         terminal interface
+.github/workflows/ci.yml   CI: ruff + pytest on every push / PR
 experiments/     side experiments (TF-IDF vs embeddings)
 eval/samples/    fake resume + job posting for demos/tests
 tests/           pytest suite
@@ -90,11 +94,15 @@ tests/           pytest suite
 
 Put your own real resume in `eval/private/` (it's gitignored).
 
-## Tests
+## Tests + lint
 
 ```bash
+ruff check .        # lint (rules pinned in pyproject.toml)
+ruff check . --fix  # auto-fix import order etc.
 python -m pytest -q
 ```
+
+CI runs the exact same two commands on every push and pull request (see the badge up top). It installs CPU-only torch so the run stays fast, and no test ever downloads the embedding model.
 
 ## Roadmap
 

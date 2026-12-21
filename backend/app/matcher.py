@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from sentence_transformers import SentenceTransformer, util
 
 MODEL = SentenceTransformer("all-MiniLM-L6-v2")  # load once and reuse, loading is the slow part

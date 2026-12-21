@@ -16,7 +16,9 @@ SECTION_HEADERS = {
         "experience", "work experience", "professional experience", "employment",
         "employment history", "work history", "relevant experience", "internships",
     ],
-    "projects": ["projects", "personal projects", "academic projects", "technical projects", "selected projects"],
+    "projects": [
+        "projects", "personal projects", "academic projects", "technical projects", "selected projects",
+    ],
     "skills": [
         "skills", "technical skills", "core skills", "technologies", "tech stack",
         "skills and technologies", "technical proficiencies",

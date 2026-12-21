@@ -11,3 +11,5 @@ sentence-transformers
 # dev
 pytest
 httpx  # FastAPI's TestClient needs it
+ruff  # linter, CI runs `ruff check .`
+pyyaml  # tests read the CI workflow file

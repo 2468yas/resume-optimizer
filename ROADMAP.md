@@ -6,7 +6,7 @@ One feature at a time, each one tested before it ships. Check marks = done.
 - [x] Resume parsing (PDF/DOCX/TXT), section detection, skill taxonomy with synonyms, TF-IDF keyword gap analysis, CLI
 - [x] FastAPI backend: `POST /analyze` (resume upload + job text), `GET /health`, request/response models
 - [x] GitHub Actions CI: run ruff + pytest on every push, badge in README
-- [ ] Semantic scoring: plug `matcher.py` into the main report (lazy model load, combined keyword + semantic score)
+- [x] Semantic scoring: plug `matcher.py` into the main report (lazy model load, combined keyword + semantic score)
 - [ ] Role presets: sample postings + extra skills for backend, frontend, full-stack, ML/AI, data, and systems/HPC roles; auto-detect the role from a posting
 - [ ] Bullet quality checker: strong action verbs, numbers/metrics, weak phrases ("responsible for", "helped with"), bullet length, tense consistency
 - [ ] ATS format checks: contact info present, multi-column/table detection in PDFs, page count, unusual section headers

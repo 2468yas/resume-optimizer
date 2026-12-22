@@ -9,6 +9,9 @@ Endpoints:
     GET  /health         -> quick "is it up" check
     POST /analyze        -> multipart form: resume file (or resume_text) + job_text
     POST /analyze/text   -> JSON body: resume_text + job_text (handy for scripts / tests)
+
+Both analyze endpoints take semantic=true to also run the embedding matcher.
+The model loads on the first semantic request (a few seconds) and is reused after.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from .analyzer import analyze
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .schemas import AnalyzeResponse, AnalyzeTextRequest, HealthResponse
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -77,6 +80,7 @@ async def analyze_upload(
     resume: Annotated[UploadFile | None, File(description=f"resume file ({RESUME_TYPES})")] = None,
     resume_text: Annotated[str | None, Form(description="or paste the resume as text instead")] = None,
     top_k: Annotated[int, Form(ge=1, le=100)] = 25,
+    semantic: Annotated[bool, Form(description="also run the embedding matcher (slower)")] = False,
 ) -> dict:
     # a file wins if both are sent, since that's the "real" resume
     if resume is not None and resume.filename:
@@ -88,11 +92,11 @@ async def analyze_upload(
 
     text = _check_text("resume", text)
     job = _check_text("job_text", job_text)
-    return analyze(text, job, top_k=top_k)
+    return analyze(text, job, top_k=top_k, semantic=semantic)
 
 
 @app.post("/analyze/text", response_model=AnalyzeResponse)
 def analyze_text(body: AnalyzeTextRequest) -> dict:
     resume = _check_text("resume_text", body.resume_text)
     job = _check_text("job_text", body.job_text)
-    return analyze(resume, job, top_k=body.top_k)
+    return analyze(resume, job, top_k=body.top_k, semantic=body.semantic)

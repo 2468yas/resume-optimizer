@@ -2,16 +2,24 @@
 
 Puts together the skill extractor (taxonomy + synonyms) and the TF-IDF
 keyword extractor, and spits out one report dict that the CLI / API / UI use.
+With semantic=True it also runs the embedding matcher (matcher.py) and blends
+that into the overall score.
 """
 
 from __future__ import annotations
 
+from . import matcher
 from .keywords import term_counts, tokenize, top_keywords
 from .sections import section_report, split_sections
 from .skills import extract_skills
 
 SKILL_WEIGHT = 0.6  # skills matter more than random keywords for ATS-style filters
 KEYWORD_WEIGHT = 0.4
+# when semantic scoring is on: overall = 70% keyword-based score + 30% semantic score.
+# keywords still win because that's what an ATS filter actually looks at,
+# semantic is there to reward bullets that say the right thing in different words
+SEMANTIC_WEIGHT = 0.3
+MAX_WEAK_SPOT_TIPS = 3
 
 
 def _skill_terms() -> set[str]:
@@ -26,7 +34,26 @@ def _skill_terms() -> set[str]:
     return words
 
 
-def analyze(resume_text: str, job_text: str, top_k: int = 25) -> dict:
+def _semantic(resume_text: str, job_text: str, model=None) -> dict:
+    """Run the embedding matcher, but never let it take the whole report down.
+    If sentence-transformers isn't installed or the model can't download (offline),
+    you still get the normal keyword report plus an error saying why."""
+    try:
+        res = matcher.match(resume_text, job_text, model=model)
+    except Exception as e:
+        return {"score": None, "covered": 0, "total": 0, "matches": [], "weak_spots": [],
+                "error": f"semantic model unavailable ({type(e).__name__}: {e})"}
+    return {
+        "score": res["percent"],
+        "covered": res["covered"],
+        "total": res["total"],
+        "matches": res["matches"],
+        "weak_spots": res["weak_spots"],
+        "error": None,
+    }
+
+
+def analyze(resume_text: str, job_text: str, top_k: int = 25, semantic: bool = False, model=None) -> dict:
     resume_skills = extract_skills(resume_text)
     job_skills = extract_skills(job_text)
 
@@ -70,9 +97,16 @@ def analyze(resume_text: str, job_text: str, top_k: int = 25) -> dict:
 
     # ---------- overall ----------
     if skill_cov is not None and kw_cov is not None:
-        overall = SKILL_WEIGHT * skill_cov + KEYWORD_WEIGHT * kw_cov
+        keyword_overall = SKILL_WEIGHT * skill_cov + KEYWORD_WEIGHT * kw_cov
     else:
-        overall = skill_cov if skill_cov is not None else (kw_cov or 0.0)
+        keyword_overall = skill_cov if skill_cov is not None else (kw_cov or 0.0)
+
+    # ---------- semantic (optional, slow the first time because the model loads) ----------
+    sem = _semantic(resume_text, job_text, model=model) if semantic else None
+    if sem and sem["score"] is not None:
+        overall = (1 - SEMANTIC_WEIGHT) * keyword_overall + SEMANTIC_WEIGHT * sem["score"] / 100
+    else:
+        overall = keyword_overall  # semantic off or it failed -> same score as before
 
     sections = split_sections(resume_text)
     extra = sorted(set(resume_skills) - set(job_skills))
@@ -80,17 +114,20 @@ def analyze(resume_text: str, job_text: str, top_k: int = 25) -> dict:
     return {
         "scores": {
             "overall": round(overall * 100),
+            "keyword_overall": round(keyword_overall * 100),
+            "semantic_match": sem["score"] if sem else None,
             "skills_coverage": None if skill_cov is None else round(skill_cov * 100),
             "keyword_coverage": None if kw_cov is None else round(kw_cov * 100),
         },
         "skills": {"matched": matched, "missing": missing, "extra_on_resume": extra},
         "keywords": {"matched": kw_matched, "missing": kw_missing},
         "sections": section_report(sections),
-        "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections)),
+        "semantic": sem,
+        "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem),
     }
 
 
-def _suggestions(missing_skills, missing_kw, matched_skills, sections) -> list[str]:
+def _suggestions(missing_skills, missing_kw, matched_skills, sections, sem=None) -> list[str]:
     tips = []
     for row in missing_skills[:5]:
         tips.append(
@@ -101,6 +138,13 @@ def _suggestions(missing_skills, missing_kw, matched_skills, sections) -> list[s
     if missing_kw:
         words = ", ".join(r["keyword"] for r in missing_kw[:5])
         tips.append(f"Posting keeps saying: {words} - work these into bullets where they're true")
+    if sem:
+        # weak spots are already sorted worst first
+        for m in sem["weak_spots"][:MAX_WEAK_SPOT_TIPS]:
+            tips.append(
+                f'Nothing on your resume really covers "{m["requirement"]}" - '
+                "add a bullet that shows it, if you've done it"
+            )
     for sec in sections["missing_expected"]:
         tips.append(f'No "{sec}" section found - ATS parsers look for that header')
     return tips

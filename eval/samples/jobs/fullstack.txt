@@ -1,0 +1,25 @@
+Full Stack Software Engineer (Fictional Co.)
+
+About the role
+Small product team, big surface area. You'll ship features end to end: the React frontend,
+the Node.js API behind it, and the PostgreSQL schema under that.
+
+What you'll do
+- Build full-stack features from database to UI
+- Write frontend code in React, Next.js, and TypeScript
+- Build backend APIs in Node.js (Express) with REST and GraphQL
+- Design PostgreSQL schemas and write efficient SQL
+- Deploy with Docker on AWS and keep our CI/CD pipeline green
+- Talk to customers and turn feedback into shipped features
+
+Requirements
+- Experience across the full stack: frontend and backend
+- Strong JavaScript / TypeScript
+- Experience with React and Node.js
+- Comfortable with SQL databases and REST APIs
+- Good habits around unit testing and code review
+
+Nice to have
+- Tailwind CSS
+- Redis
+- Experience at an early-stage startup

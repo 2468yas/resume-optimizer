@@ -1,0 +1,24 @@
+Systems Software Engineer - HPC (Fictional Labs)
+
+About the role
+Our HPC group builds the low-level software that runs simulations on our GPU clusters.
+You'll make code faster: parallel, vectorized, and scaled across thousands of nodes.
+
+What you'll do
+- Write high performance C++ and C code for scientific workloads
+- Parallelize code with MPI, OpenMP, and CUDA
+- Profile and tune performance: cache behavior, SIMD vectorization (AVX-512), memory bandwidth
+- Run and schedule jobs on SLURM clusters with InfiniBand / RDMA networking
+- Work close to the hardware: Linux, compilers (LLVM), and the occasional kernel module
+
+Requirements
+- Strong C++ and C
+- Experience with parallel programming (MPI, OpenMP, or CUDA)
+- Solid understanding of operating systems, memory, and computer architecture
+- Comfortable on Linux and with debugging tools like gdb and perf
+- Performance optimization mindset
+
+Nice to have
+- Fortran
+- HIP / ROCm or OpenCL
+- Distributed systems or networking experience

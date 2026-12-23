@@ -33,10 +33,11 @@ class SkillHit:
 
 def _term_pattern(term: str) -> re.Pattern:
     body = re.escape(term).replace(r"\ ", r"[\s\-]+")  # "ci cd" matches "ci-cd" or "ci  cd"
-    sensitive = term in CASE_SENSITIVE or term.capitalize() in CASE_SENSITIVE
-    flags = 0 if sensitive else re.IGNORECASE
-    if sensitive:
-        body = re.escape(term if term in CASE_SENSITIVE else term.capitalize())
+    # "go" -> "Go", "hip" -> "HIP": find the exact casing we're supposed to require, if any
+    cased = next((t for t in (term, term.capitalize(), term.upper()) if t in CASE_SENSITIVE), None)
+    flags = 0 if cased else re.IGNORECASE
+    if cased:
+        body = re.escape(cased)
     return re.compile(_LEFT + body + _RIGHT, flags)
 
 

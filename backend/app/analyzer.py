@@ -3,13 +3,15 @@
 Puts together the skill extractor (taxonomy + synonyms) and the TF-IDF
 keyword extractor, and spits out one report dict that the CLI / API / UI use.
 With semantic=True it also runs the embedding matcher (matcher.py) and blends
-that into the overall score.
+that into the overall score. It also figures out what kind of role the posting
+is (roles.py) and lists skills that role usually expects.
 """
 
 from __future__ import annotations
 
 from . import matcher
 from .keywords import term_counts, tokenize, top_keywords
+from .roles import role_report
 from .sections import section_report, split_sections
 from .skills import extract_skills
 
@@ -53,7 +55,10 @@ def _semantic(resume_text: str, job_text: str, model=None) -> dict:
     }
 
 
-def analyze(resume_text: str, job_text: str, top_k: int = 25, semantic: bool = False, model=None) -> dict:
+def analyze(
+    resume_text: str, job_text: str, top_k: int = 25, semantic: bool = False, model=None,
+    role: str = "auto",
+) -> dict:
     resume_skills = extract_skills(resume_text)
     job_skills = extract_skills(job_text)
 
@@ -110,6 +115,8 @@ def analyze(resume_text: str, job_text: str, top_k: int = 25, semantic: bool = F
 
     sections = split_sections(resume_text)
     extra = sorted(set(resume_skills) - set(job_skills))
+    # role preset: auto-detected from the posting unless the caller picked one. doesn't touch the score
+    role_info = role_report(job_text, resume_text, role=role)
 
     return {
         "scores": {
@@ -123,11 +130,12 @@ def analyze(resume_text: str, job_text: str, top_k: int = 25, semantic: bool = F
         "keywords": {"matched": kw_matched, "missing": kw_missing},
         "sections": section_report(sections),
         "semantic": sem,
-        "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem),
+        "role": role_info,
+        "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem, role_info),
     }
 
 
-def _suggestions(missing_skills, missing_kw, matched_skills, sections, sem=None) -> list[str]:
+def _suggestions(missing_skills, missing_kw, matched_skills, sections, sem=None, role=None) -> list[str]:
     tips = []
     for row in missing_skills[:5]:
         tips.append(
@@ -145,6 +153,10 @@ def _suggestions(missing_skills, missing_kw, matched_skills, sections, sem=None)
                 f'Nothing on your resume really covers "{m["requirement"]}" - '
                 "add a bullet that shows it, if you've done it"
             )
+    if role and role["common_skills_missing"]:
+        # the posting didn't ask for these, but most postings for this kind of role do
+        skills = ", ".join(role["common_skills_missing"][:3])
+        tips.append(f"{role['label']} roles usually also want: {skills} - worth showing if you have them")
     for sec in sections["missing_expected"]:
         tips.append(f'No "{sec}" section found - ATS parsers look for that header')
     return tips

@@ -1,0 +1,24 @@
+Machine Learning Engineer - Applied AI (Fictional Co.)
+
+About the role
+Join our applied AI team to train, evaluate, and ship the machine learning models behind
+search and recommendations, plus our new LLM-powered assistant.
+
+What you'll do
+- Train and fine-tune deep learning models in PyTorch
+- Build retrieval augmented generation (RAG) pipelines on top of large language models
+- Run experiments, track metrics, and evaluate models offline and online
+- Take models to production: model serving, monitoring, and MLOps with MLflow
+- Work with Hugging Face transformers and vector databases like FAISS
+
+Requirements
+- Strong Python and solid machine learning fundamentals
+- Experience with PyTorch or TensorFlow
+- Background in NLP or computer vision
+- Comfortable with NumPy, Pandas, and scikit-learn
+- Good grasp of statistics and probability
+
+Nice to have
+- Experience with LLMs, embeddings, and prompt evaluation
+- Reinforcement learning or RLHF
+- Publications or open source ML projects

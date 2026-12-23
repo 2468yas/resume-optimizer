@@ -1,0 +1,24 @@
+Frontend Engineer - Design Systems (Fictional Co.)
+
+About the role
+You'll build the UI that millions of people click through every day. We care a lot about
+fast pages, accessible components, and pixel-perfect work with our designers.
+
+What you'll do
+- Build user interfaces in React and TypeScript
+- Grow our component library and design system together with designers in Figma
+- Make every component accessible (WCAG 2.1 AA) and responsive on mobile
+- Improve web performance: bundle size, load time, and Core Web Vitals
+- Write unit tests with Jest and end-to-end tests with Playwright
+
+Requirements
+- Strong JavaScript, TypeScript, HTML, and CSS
+- Experience with React (hooks, state management with Redux or similar)
+- Experience with modern build tools like Vite or Webpack
+- Eye for detail and good UI/UX instincts
+- Comfortable with Git and code reviews
+
+Nice to have
+- Next.js or server-side rendering experience
+- Tailwind CSS or Sass
+- Accessibility audits with screen readers

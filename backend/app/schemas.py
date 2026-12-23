@@ -16,6 +16,11 @@ class AnalyzeTextRequest(BaseModel):
     job_text: str = Field(..., min_length=1, description="the job posting")
     top_k: int = Field(25, ge=1, le=100, description="how many job keywords to check")
     semantic: bool = Field(False, description="also run the embedding matcher (slower, loads a model once)")
+    role: str = Field(
+        "auto",
+        description="role preset: auto (detect it from the posting), backend, frontend, fullstack, "
+        "ml, data, systems",
+    )
 
 
 class Scores(BaseModel):
@@ -72,13 +77,49 @@ class SemanticReport(BaseModel):
     error: str | None = None  # set when the model couldn't load (keyword report still works)
 
 
+class RoleCandidate(BaseModel):
+    id: str
+    label: str
+    score: int  # this role's share of the detection vote, 0-100
+
+
+class RoleReport(BaseModel):
+    id: str  # backend / frontend / fullstack / ml / data / systems, or "general" if unsure
+    label: str
+    auto_detected: bool  # False when the role was picked by the caller
+    confidence: int | None  # 0-100 when auto-detected, None when picked
+    candidates: list[RoleCandidate]  # every role, best guess first
+    core_skills_on_resume: list[str]  # role skills you already show
+    common_skills_missing: list[str]  # role usually wants these, posting didn't say, you don't show
+
+
 class AnalyzeResponse(BaseModel):
     scores: Scores
     skills: SkillsReport
     keywords: KeywordsReport
     sections: SectionsReport
     semantic: SemanticReport | None = None  # only there when semantic=true was asked for
+    role: RoleReport
     suggestions: list[str]
+
+
+class RolePresetInfo(BaseModel):
+    id: str
+    label: str
+    description: str
+    skills: list[str]  # most important first
+    sample_job: str | None  # file name in eval/samples/jobs/
+
+
+class DetectRoleRequest(BaseModel):
+    job_text: str = Field(..., min_length=1, description="the job posting")
+
+
+class DetectRoleResponse(BaseModel):
+    id: str
+    label: str
+    confidence: int
+    candidates: list[RoleCandidate]
 
 
 class HealthResponse(BaseModel):

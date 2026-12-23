@@ -31,6 +31,7 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     "CSS": ("language", ["css3"]),
     "MATLAB": ("language", []),
     "CUDA": ("language", []),
+    "Fortran": ("language", []),
     # ---------- frontend ----------
     "React": ("frontend", ["react.js", "reactjs"]),
     "Angular": ("frontend", ["angularjs"]),
@@ -39,6 +40,13 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     "Redux": ("frontend", []),
     "Tailwind CSS": ("frontend", ["tailwind"]),
     "React Native": ("frontend", []),
+    "Svelte": ("frontend", ["sveltekit"]),
+    "Sass": ("frontend", ["scss"]),
+    "Webpack": ("frontend", []),
+    "Vite": ("frontend", []),
+    "Accessibility": ("frontend", ["a11y", "wcag", "wai-aria", "aria attributes"]),
+    "Responsive Design": ("frontend", ["responsive web design", "mobile-first"]),
+    "Figma": ("frontend", []),
     # ---------- backend ----------
     "Node.js": ("backend", ["node", "nodejs"]),
     "Express": ("backend", ["express.js", "expressjs"]),
@@ -51,6 +59,13 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     "GraphQL": ("backend", []),
     "gRPC": ("backend", []),
     "Microservices": ("backend", ["microservice", "micro-services"]),
+    "Message Queues": (
+        "backend", ["message queue", "message broker", "rabbitmq", "amazon sqs", "sqs", "pub/sub"],
+    ),
+    "Observability": (
+        "backend", ["prometheus", "grafana", "datadog", "opentelemetry", "monitoring and alerting"],
+    ),
+    "Nginx": ("backend", []),
     # ---------- databases ----------
     "PostgreSQL": ("database", ["postgres", "psql"]),
     "MySQL": ("database", []),
@@ -89,6 +104,29 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     "Kafka": ("data", ["apache kafka"]),
     "Airflow": ("data", ["apache airflow"]),
     "Data Visualization": ("data", ["matplotlib", "plotly", "tableau", "power bi"]),
+    # ml / ai extras (role presets lean on these)
+    "Hugging Face": ("ml", ["huggingface", "hugging face transformers"]),
+    "JAX": ("ml", []),
+    "Keras": ("ml", []),
+    "XGBoost": ("ml", ["lightgbm"]),
+    "MLOps": ("ml", ["mlflow", "kubeflow", "model deployment", "model serving"]),
+    "RAG": ("ml", ["retrieval augmented generation", "retrieval-augmented generation"]),
+    "LangChain": ("ml", ["llamaindex"]),
+    "Vector Databases": ("ml", ["vector database", "vector db", "pgvector", "pinecone", "faiss"]),
+    "Reinforcement Learning": ("ml", ["rlhf"]),
+    "Statistics": ("data", ["statistical analysis", "statistical modeling", "probability"]),
+    # data engineering extras
+    "ETL": ("data", ["elt", "etl pipelines", "data pipelines", "data pipeline"]),
+    "dbt": ("data", []),
+    "Snowflake": ("data", []),
+    "BigQuery": ("data", []),
+    "Redshift": ("data", ["amazon redshift"]),
+    "Databricks": ("data", []),
+    "Flink": ("data", ["apache flink"]),
+    "Hadoop": ("data", ["hdfs", "hive"]),
+    "Data Warehousing": ("data", ["data warehouse", "data warehouses", "data lake", "lakehouse"]),
+    "Data Modeling": ("data", ["dimensional modeling", "star schema"]),
+    "A/B Testing": ("data", ["ab testing", "a/b tests", "split testing"]),
     # ---------- hpc / systems ----------
     "MPI": ("systems", ["openmpi"]),
     "OpenMP": ("systems", []),
@@ -99,6 +137,20 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     "Distributed Systems": ("systems", ["distributed computing"]),
     "Operating Systems": ("systems", []),
     "Networking": ("systems", ["tcp/ip", "computer networks"]),
+    "SLURM": ("systems", ["slurm workload manager"]),
+    "SIMD": ("systems", ["avx", "avx2", "avx-512", "vectorization", "neon intrinsics"]),
+    "RDMA": ("systems", ["infiniband"]),
+    "OpenCL": ("systems", ["rocm", "hip", "sycl"]),
+    "Compilers": ("systems", ["compiler", "llvm", "mlir"]),
+    "Embedded Systems": (
+        "systems",
+        ["embedded software", "embedded c", "embedded linux", "firmware", "rtos", "microcontroller",
+         "microcontrollers"],
+    ),
+    "Linux Kernel": ("systems", ["kernel development", "device drivers", "kernel modules"]),
+    "Performance Optimization": (
+        "systems", ["performance tuning", "profiling", "performance optimization", "perf tuning"],
+    ),
     # ---------- security ----------
     "Cryptography": ("security", ["encryption", "aes", "aes-256", "argon2", "argon2id"]),
     "Security": ("security", ["computer security", "cybersecurity", "application security", "appsec"]),
@@ -123,5 +175,7 @@ SKILLS: dict[str, tuple[str, list[str]]] = {
     "Full-Stack Development": ("practices", ["full stack", "full-stack", "fullstack"]),
 }
 
-# these are real words too ("go to the store", "R&D"), so only match them exactly cased
-CASE_SENSITIVE = {"C", "Go", "R", "Swift", "Rust", "Spring", "Express", "Node", "Lambda"}
+# these are real words too ("go to the store", "R&D", "hip", "rag"), so only match them exactly cased
+CASE_SENSITIVE = {
+    "C", "Go", "R", "Swift", "Rust", "Spring", "Express", "Node", "Lambda", "HIP", "RAG", "ELT", "JAX",
+}

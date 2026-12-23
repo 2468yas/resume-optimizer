@@ -1,0 +1,25 @@
+Data Engineer - Analytics Platform (Fictional Co.)
+
+About the role
+You'll build the data platform that every analyst and data scientist here depends on:
+reliable pipelines, a clean warehouse, and well-modeled tables.
+
+What you'll do
+- Build and maintain batch and streaming data pipelines (ETL / ELT)
+- Orchestrate jobs with Airflow and transform data with dbt
+- Own our Snowflake data warehouse and data modeling (star schema)
+- Process large datasets with Spark on Databricks
+- Stream events with Kafka and keep data quality high
+- Partner with analysts on dashboards in Tableau and A/B testing data
+
+Requirements
+- Strong SQL and Python
+- Experience building ETL pipelines and data warehouses
+- Experience with Spark, Airflow, or similar tools
+- Understanding of data modeling and data quality
+- Experience with a cloud platform (AWS, GCP, or Azure)
+
+Nice to have
+- BigQuery or Redshift
+- Flink or other stream processing
+- Statistics background

@@ -9,9 +9,12 @@ Endpoints:
     GET  /health         -> quick "is it up" check
     POST /analyze        -> multipart form: resume file (or resume_text) + job_text
     POST /analyze/text   -> JSON body: resume_text + job_text (handy for scripts / tests)
+    GET  /roles          -> the role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC)
+    POST /roles/detect   -> just guess the role of a job posting
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
+They also take role=... to force a role preset (default "auto" = detect it).
 """
 
 from __future__ import annotations
@@ -23,9 +26,17 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .analyzer import analyze
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
-from .schemas import AnalyzeResponse, AnalyzeTextRequest, HealthResponse
+from .roles import ROLE_IDS, detect_role, list_presets
+from .schemas import (
+    AnalyzeResponse,
+    AnalyzeTextRequest,
+    DetectRoleRequest,
+    DetectRoleResponse,
+    HealthResponse,
+    RolePresetInfo,
+)
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -52,6 +63,13 @@ def _check_text(name: str, text: str | None) -> str:
     if len(text) > MAX_TEXT_CHARS:
         raise HTTPException(status_code=413, detail=f"{name} is too long (max {MAX_TEXT_CHARS} chars)")
     return text
+
+
+def _check_role(role: str) -> str:
+    if role not in ROLE_IDS:
+        options = ", ".join(ROLE_IDS)
+        raise HTTPException(status_code=422, detail=f"unknown role {role!r}, use one of: {options}")
+    return role
 
 
 async def _read_resume_file(upload: UploadFile) -> str:
@@ -81,7 +99,9 @@ async def analyze_upload(
     resume_text: Annotated[str | None, Form(description="or paste the resume as text instead")] = None,
     top_k: Annotated[int, Form(ge=1, le=100)] = 25,
     semantic: Annotated[bool, Form(description="also run the embedding matcher (slower)")] = False,
+    role: Annotated[str, Form(description="role preset, or auto to detect it")] = "auto",
 ) -> dict:
+    role = _check_role(role)  # before reading the file, no point parsing a PDF for a bad request
     # a file wins if both are sent, since that's the "real" resume
     if resume is not None and resume.filename:
         text = await _read_resume_file(resume)
@@ -92,11 +112,22 @@ async def analyze_upload(
 
     text = _check_text("resume", text)
     job = _check_text("job_text", job_text)
-    return analyze(text, job, top_k=top_k, semantic=semantic)
+    return analyze(text, job, top_k=top_k, semantic=semantic, role=role)
 
 
 @app.post("/analyze/text", response_model=AnalyzeResponse)
 def analyze_text(body: AnalyzeTextRequest) -> dict:
+    role = _check_role(body.role)
     resume = _check_text("resume_text", body.resume_text)
     job = _check_text("job_text", body.job_text)
-    return analyze(resume, job, top_k=body.top_k, semantic=body.semantic)
+    return analyze(resume, job, top_k=body.top_k, semantic=body.semantic, role=role)
+
+
+@app.get("/roles", response_model=list[RolePresetInfo])
+def roles() -> list[dict]:
+    return list_presets()
+
+
+@app.post("/roles/detect", response_model=DetectRoleResponse)
+def roles_detect(body: DetectRoleRequest) -> dict:
+    return detect_role(_check_text("job_text", body.job_text))

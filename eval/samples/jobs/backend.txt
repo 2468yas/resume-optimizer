@@ -1,0 +1,24 @@
+Backend Software Engineer - Orders Platform (Fictional Co.)
+
+About the role
+Our orders platform handles every checkout on the site. You'll build and run the backend
+services behind it: REST APIs, event pipelines, and the databases underneath.
+
+What you'll do
+- Design, build, and own backend services in Java (Spring Boot) and Go
+- Build REST APIs and gRPC services used by other teams
+- Model data in PostgreSQL and cache hot paths in Redis
+- Publish and consume events with Kafka and other message queues
+- Add observability to everything you ship: metrics in Prometheus, dashboards in Grafana
+- Keep services reliable under load and on-call friendly
+
+Requirements
+- 2+ years building server-side applications
+- Strong Java, Go, or Python
+- Solid SQL and relational database design
+- Experience with Docker, Kubernetes, and CI/CD
+- Understanding of distributed systems, microservices, and system design
+
+Nice to have
+- AWS experience (EC2, SQS, DynamoDB)
+- Experience writing unit tests and doing code reviews

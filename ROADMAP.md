@@ -7,7 +7,7 @@ One feature at a time, each one tested before it ships. Check marks = done.
 - [x] FastAPI backend: `POST /analyze` (resume upload + job text), `GET /health`, request/response models
 - [x] GitHub Actions CI: run ruff + pytest on every push, badge in README
 - [x] Semantic scoring: plug `matcher.py` into the main report (lazy model load, combined keyword + semantic score)
-- [ ] Role presets: sample postings + extra skills for backend, frontend, full-stack, ML/AI, data, and systems/HPC roles; auto-detect the role from a posting
+- [x] Role presets: sample postings + extra skills for backend, frontend, full-stack, ML/AI, data, and systems/HPC roles; auto-detect the role from a posting
 - [ ] Bullet quality checker: strong action verbs, numbers/metrics, weak phrases ("responsible for", "helped with"), bullet length, tense consistency
 - [ ] ATS format checks: contact info present, multi-column/table detection in PDFs, page count, unusual section headers
 - [ ] Web frontend (React + Vite + TypeScript + Tailwind in `frontend/`): upload resume + paste job, call the API, show the report

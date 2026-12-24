@@ -4,12 +4,14 @@ Puts together the skill extractor (taxonomy + synonyms) and the TF-IDF
 keyword extractor, and spits out one report dict that the CLI / API / UI use.
 With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
-is (roles.py) and lists skills that role usually expects.
+is (roles.py) and lists skills that role usually expects, and grades how well
+each resume bullet is written (bullets.py).
 """
 
 from __future__ import annotations
 
 from . import matcher
+from .bullets import bullet_report
 from .keywords import term_counts, tokenize, top_keywords
 from .roles import role_report
 from .sections import section_report, split_sections
@@ -22,6 +24,7 @@ KEYWORD_WEIGHT = 0.4
 # semantic is there to reward bullets that say the right thing in different words
 SEMANTIC_WEIGHT = 0.3
 MAX_WEAK_SPOT_TIPS = 3
+MAX_BULLET_TIPS = 2  # the full list is in report["bullets"]["tips"]
 
 
 def _skill_terms() -> set[str]:
@@ -117,6 +120,8 @@ def analyze(
     extra = sorted(set(resume_skills) - set(job_skills))
     # role preset: auto-detected from the posting unless the caller picked one. doesn't touch the score
     role_info = role_report(job_text, resume_text, role=role)
+    # bullet writing quality. the role only picks which metric ideas to suggest. doesn't touch the score
+    bullets = bullet_report(resume_text, role=role_info["id"])
 
     return {
         "scores": {
@@ -131,11 +136,15 @@ def analyze(
         "sections": section_report(sections),
         "semantic": sem,
         "role": role_info,
-        "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem, role_info),
+        "bullets": bullets,
+        "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem, role_info,
+                                    bullets),
     }
 
 
-def _suggestions(missing_skills, missing_kw, matched_skills, sections, sem=None, role=None) -> list[str]:
+def _suggestions(
+    missing_skills, missing_kw, matched_skills, sections, sem=None, role=None, bullets=None,
+) -> list[str]:
     tips = []
     for row in missing_skills[:5]:
         tips.append(
@@ -157,6 +166,9 @@ def _suggestions(missing_skills, missing_kw, matched_skills, sections, sem=None,
         # the posting didn't ask for these, but most postings for this kind of role do
         skills = ", ".join(role["common_skills_missing"][:3])
         tips.append(f"{role['label']} roles usually also want: {skills} - worth showing if you have them")
+    if bullets:
+        # biggest bullet-writing problems (already sorted by how many bullets they hit)
+        tips.extend(bullets["tips"][:MAX_BULLET_TIPS])
     for sec in sections["missing_expected"]:
         tips.append(f'No "{sec}" section found - ATS parsers look for that header')
     return tips

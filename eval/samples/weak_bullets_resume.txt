@@ -1,0 +1,33 @@
+Jordan Example
+jordan@example.com | github.com/example
+
+EDUCATION
+Example State University - B.S. Computer Engineering, Expected 2027
+
+EXPERIENCE
+Data Engineering Intern - Fake Analytics Inc (May 2026 - Present)
+• Builds Airflow pipelines that ingest 40 GB of clickstream data per day into Snowflake
+• Responsible for various dashboards
+• Optimized dbt models and cut nightly runtime from 3 hours to 45 minutes
+• Writes data quality checks with Great Expectations
+
+ML Research Assistant - Example University Lab (Sep 2025 - May 2026)
+• Helped with training models
+• Fine-tuned a BERT classifier on 12k support tickets, raising macro F1 from 0.71 to 0.83
+• Trains PyTorch models on the lab GPU cluster
+• Worked on the data labeling tool, etc.
+
+Frontend Developer (part-time) - Sample Studio (Jan 2025 - Aug 2025)
+• I was involved in a website redesign
+• Cut page load time by 40% by code-splitting the React bundle and lazy-loading images
+• Utilized TypeScript and Tailwind
+
+PROJECTS
+Tiny HPC - parallel matrix multiply in C++
+• Parallelized a blocked matrix multiply with OpenMP and AVX2, reaching a 6.1x speedup on 8 cores
+• Profiled cache misses with perf and reorganized loops to improve I/O and memory access patterns, which
+  took a lot of experimentation across many different block sizes and compiler flags over a whole semester
+• Familiar with MPI
+
+SKILLS
+Python, SQL, C++, TypeScript, React, PyTorch, Airflow, dbt, Snowflake, OpenMP, MPI

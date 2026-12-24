@@ -11,6 +11,7 @@ Endpoints:
     POST /analyze/text   -> JSON body: resume_text + job_text (handy for scripts / tests)
     GET  /roles          -> the role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC)
     POST /roles/detect   -> just guess the role of a job posting
+    POST /bullets        -> just grade the resume bullets (no job posting needed)
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
@@ -25,18 +26,21 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .analyzer import analyze
+from .bullets import bullet_report
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
-from .roles import ROLE_IDS, detect_role, list_presets
+from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
 from .schemas import (
     AnalyzeResponse,
     AnalyzeTextRequest,
+    BulletsReport,
+    BulletsRequest,
     DetectRoleRequest,
     DetectRoleResponse,
     HealthResponse,
     RolePresetInfo,
 )
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -131,3 +135,13 @@ def roles() -> list[dict]:
 @app.post("/roles/detect", response_model=DetectRoleResponse)
 def roles_detect(body: DetectRoleRequest) -> dict:
     return detect_role(_check_text("job_text", body.job_text))
+
+
+@app.post("/bullets", response_model=BulletsReport)
+def bullets(body: BulletsRequest) -> dict:
+    # no posting here, so there's nothing to auto-detect from: "auto" just means general
+    role = GENERAL.id if body.role == "auto" else body.role
+    if role != GENERAL.id and role not in PRESETS:
+        options = ", ".join([GENERAL.id, *PRESETS])
+        raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
+    return bullet_report(_check_text("resume_text", body.resume_text), role=role)

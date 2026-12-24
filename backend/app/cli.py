@@ -5,6 +5,8 @@
     python -m backend.app.cli resume.pdf job.txt --semantic   # + embedding matcher
     python -m backend.app.cli resume.pdf job.txt --role ml    # force a role preset
     python -m backend.app.cli --list-roles
+    python -m backend.app.cli resume.pdf --bullets          # just grade the bullets, no job needed
+    python -m backend.app.cli resume.pdf --bullets --role ml
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import sys
 from pathlib import Path
 
 from .analyzer import analyze
+from .bullets import bullet_report
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
 
@@ -65,6 +68,10 @@ def print_report(report: dict) -> None:
             for m in sem["weak_spots"][:8]:
                 print(f"  ? [{m['score']}] {m['requirement']}")
 
+    b = report.get("bullets")
+    if b:
+        print_bullets(b, worst=5)
+
     if report["sections"]["missing_expected"]:
         print("\nmissing sections:", ", ".join(report["sections"]["missing_expected"]))
 
@@ -72,6 +79,24 @@ def print_report(report: dict) -> None:
     for tip in report["suggestions"]:
         print(f"  * {tip}")
     print()
+
+
+def print_bullets(b: dict, worst: int | None = None) -> None:
+    """Bullet quality section. worst=N only shows the N lowest-scoring bullets (None = all)."""
+    print(f"\nbullet quality   {_bar(b['score'])}")
+    if not b["total"]:
+        print("  no bullets found under Experience / Projects")
+        return
+    print(f"  {b['total']} bullets, {b['strong_starts']} start with a strong verb, "
+          f"{b['with_metrics']} have a number, tense: {b['tense'] or 'n/a'}")
+    shown = [x for x in b["bullets"] if x["issues"]]
+    if worst is not None:
+        shown = sorted(shown, key=lambda x: x["score"])[:worst]
+    for x in shown:
+        text = x["text"] if len(x["text"]) <= 80 else x["text"][:77] + "..."
+        print(f"  [{x['score']:>3}] {text}")
+        for issue in x["issues"]:
+            print(f"        - {issue['message']}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,14 +110,31 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--role", default="auto", choices=ROLE_IDS,
                     help="role preset to compare against (default: detect it from the posting)")
     ap.add_argument("--list-roles", action="store_true", help="show the role presets and exit")
+    ap.add_argument("--bullets", action="store_true",
+                    help="only grade the resume bullets (no job file needed); --role picks the metric ideas")
     args = ap.parse_args(argv)
 
     if args.list_roles:
         for p in list_presets():
             print(f"{p['id']:<10} {p['label']:<14} {p['description']}")
         return 0
+    if args.bullets:
+        if not args.resume:
+            ap.error("need a resume file")
+        role = "general" if args.role == "auto" else args.role  # nothing to detect a role from
+        report = bullet_report(extract_text(Path(args.resume)), role=role)
+        if args.json:
+            json.dump(report, sys.stdout, indent=2)
+            print()
+        else:
+            print_bullets(report)
+            print("\ntips:")
+            for tip in report["tips"]:
+                print(f"  * {tip}")
+            print()
+        return 0
     if not args.resume or not args.job:
-        ap.error("need a resume file and a job file (or --list-roles)")
+        ap.error("need a resume file and a job file (or --list-roles / --bullets)")
 
     resume_text = extract_text(Path(args.resume))
     job_text = extract_text(Path(args.job))

@@ -93,6 +93,46 @@ class RoleReport(BaseModel):
     common_skills_missing: list[str]  # role usually wants these, posting didn't say, you don't show
 
 
+class BulletIssue(BaseModel):
+    code: str  # weak_phrase, weak_verb, no_verb, no_metric, too_short, too_long, tense, pronoun
+    message: str  # human-readable, says what to do about it
+
+
+class BulletCheck(BaseModel):
+    text: str
+    section: str  # experience / projects / leadership
+    entry: str  # the job or project line it sits under
+    score: int  # 0-100
+    verb_strength: str  # strong / ok / weak / none
+    tense: str | None  # past / present, None if the first word doesn't tell us
+    has_metric: bool
+    words: int
+    issues: list[BulletIssue]
+
+
+class OverusedVerb(BaseModel):
+    verb: str
+    count: int
+
+
+class BulletsReport(BaseModel):
+    score: int | None  # average bullet score, None if no bullets were found
+    total: int
+    strong_starts: int  # bullets that open with a strong action verb
+    with_metrics: int  # bullets with at least one number
+    tense: str | None  # past / present / mixed
+    metric_ideas: str  # what to measure, based on the role
+    overused_verbs: list[OverusedVerb]
+    bullets: list[BulletCheck]  # in resume order
+    tips: list[str]  # resume-wide, biggest problem first
+
+
+class BulletsRequest(BaseModel):
+    resume_text: str = Field(..., min_length=1, description="plain text of the resume")
+    role: str = Field("general", description="only changes the metric ideas: general, backend, frontend, "
+                      "fullstack, ml, data, systems")
+
+
 class AnalyzeResponse(BaseModel):
     scores: Scores
     skills: SkillsReport
@@ -100,6 +140,7 @@ class AnalyzeResponse(BaseModel):
     sections: SectionsReport
     semantic: SemanticReport | None = None  # only there when semantic=true was asked for
     role: RoleReport
+    bullets: BulletsReport
     suggestions: list[str]
 
 

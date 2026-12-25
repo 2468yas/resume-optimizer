@@ -12,10 +12,13 @@ Endpoints:
     GET  /roles          -> the role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC)
     POST /roles/detect   -> just guess the role of a job posting
     POST /bullets        -> just grade the resume bullets (no job posting needed)
+    POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
 They also take role=... to force a role preset (default "auto" = detect it).
+When a PDF/DOCX is uploaded, the ATS checks also look at the file's layout
+(columns, tables, page count); pasted text only gets the text-based checks.
 """
 
 from __future__ import annotations
@@ -26,12 +29,14 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .analyzer import analyze
+from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
 from .schemas import (
     AnalyzeResponse,
     AnalyzeTextRequest,
+    AtsReport,
     BulletsReport,
     BulletsRequest,
     DetectRoleRequest,
@@ -40,7 +45,7 @@ from .schemas import (
     RolePresetInfo,
 )
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -76,18 +81,37 @@ def _check_role(role: str) -> str:
     return role
 
 
-async def _read_resume_file(upload: UploadFile) -> str:
+async def _read_resume_file(upload: UploadFile) -> tuple[str, dict | None]:
+    """Returns (text, layout). layout is the PDF/DOCX layout info for the ATS checks
+    (None for .txt, or if the layout couldn't be read)."""
     data = await upload.read(MAX_UPLOAD_BYTES + 1)  # read one extra byte to know if it's too big
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="resume file is too big (max 5 MB)")
     if not data:
         raise HTTPException(status_code=422, detail="resume file is empty")
+    filename = upload.filename or ""
     try:
-        return extract_text(data, filename=upload.filename or "")
+        text = extract_text(data, filename=filename)
     except UnsupportedFileError as e:
         raise HTTPException(status_code=415, detail=str(e)) from e
     except Exception as e:  # corrupt PDF/DOCX etc - don't leak a 500 for a bad upload
         raise HTTPException(status_code=422, detail=f"couldn't read that file: {type(e).__name__}") from e
+    try:
+        layout = inspect_file(data, filename=filename)
+    except Exception:  # the text came out fine, so just skip the layout checks instead of failing
+        layout = None
+    return text, layout
+
+
+async def _resume_from_form(resume: UploadFile | None, resume_text: str | None) -> tuple[str, dict | None]:
+    # a file wins if both are sent, since that's the "real" resume
+    if resume is not None and resume.filename:
+        text, layout = await _read_resume_file(resume)
+    elif resume_text is not None:
+        text, layout = resume_text, None
+    else:
+        raise HTTPException(status_code=422, detail="send a resume file or resume_text")
+    return _check_text("resume", text), layout
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -106,17 +130,9 @@ async def analyze_upload(
     role: Annotated[str, Form(description="role preset, or auto to detect it")] = "auto",
 ) -> dict:
     role = _check_role(role)  # before reading the file, no point parsing a PDF for a bad request
-    # a file wins if both are sent, since that's the "real" resume
-    if resume is not None and resume.filename:
-        text = await _read_resume_file(resume)
-    elif resume_text is not None:
-        text = resume_text
-    else:
-        raise HTTPException(status_code=422, detail="send a resume file or resume_text")
-
-    text = _check_text("resume", text)
+    text, layout = await _resume_from_form(resume, resume_text)
     job = _check_text("job_text", job_text)
-    return analyze(text, job, top_k=top_k, semantic=semantic, role=role)
+    return analyze(text, job, top_k=top_k, semantic=semantic, role=role, layout=layout)
 
 
 @app.post("/analyze/text", response_model=AnalyzeResponse)
@@ -145,3 +161,13 @@ def bullets(body: BulletsRequest) -> dict:
         options = ", ".join([GENERAL.id, *PRESETS])
         raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
     return bullet_report(_check_text("resume_text", body.resume_text), role=role)
+
+
+@app.post("/ats", response_model=AtsReport)
+async def ats(
+    resume: Annotated[UploadFile | None, File(description=f"resume file ({RESUME_TYPES})")] = None,
+    resume_text: Annotated[str | None, Form(description="or paste the resume as text instead")] = None,
+) -> dict:
+    # upload the real PDF/DOCX to get the layout checks too (columns, tables, page count)
+    text, layout = await _resume_from_form(resume, resume_text)
+    return ats_report(text, layout)

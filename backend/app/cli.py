@@ -7,6 +7,7 @@
     python -m backend.app.cli --list-roles
     python -m backend.app.cli resume.pdf --bullets          # just grade the bullets, no job needed
     python -m backend.app.cli resume.pdf --bullets --role ml
+    python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import sys
 from pathlib import Path
 
 from .analyzer import analyze
+from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
@@ -72,6 +74,9 @@ def print_report(report: dict) -> None:
     if b:
         print_bullets(b, worst=5)
 
+    if report.get("ats"):
+        print_ats(report["ats"], only_problems=True)
+
     if report["sections"]["missing_expected"]:
         print("\nmissing sections:", ", ".join(report["sections"]["missing_expected"]))
 
@@ -99,6 +104,20 @@ def print_bullets(b: dict, worst: int | None = None) -> None:
             print(f"        - {issue['message']}")
 
 
+ATS_MARK = {"pass": "ok", "warn": "!!", "fail": "XX", "skip": "--"}
+
+
+def print_ats(a: dict, only_problems: bool = False) -> None:
+    """ATS format section. only_problems=True hides the passing checks (used in the full report)."""
+    pages = f"~{a['pages']}" if a["pages_estimated"] else str(a["pages"])
+    plural = "s" if a["pages"] != 1 else ""
+    print(f"\nats format       {_bar(a['score'])}  ({a['file_type']}, {pages} page{plural})")
+    for c in a["checks"]:
+        if only_problems and c["status"] in ("pass", "skip"):
+            continue
+        print(f"  [{ATS_MARK[c['status']]}] {c['label']}: {c['message']}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Compare a resume against a job posting")
     ap.add_argument("resume", nargs="?", help="resume file (.pdf, .docx, .txt)")
@@ -112,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list-roles", action="store_true", help="show the role presets and exit")
     ap.add_argument("--bullets", action="store_true",
                     help="only grade the resume bullets (no job file needed); --role picks the metric ideas")
+    ap.add_argument("--ats", action="store_true",
+                    help="only run the ATS format checks (no job file needed)")
     args = ap.parse_args(argv)
 
     if args.list_roles:
@@ -133,12 +154,24 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  * {tip}")
             print()
         return 0
+    if args.ats:
+        if not args.resume:
+            ap.error("need a resume file")
+        report = ats_report(extract_text(Path(args.resume)), inspect_file(Path(args.resume)))
+        if args.json:
+            json.dump(report, sys.stdout, indent=2)
+            print()
+        else:
+            print_ats(report)
+            print()
+        return 0
     if not args.resume or not args.job:
-        ap.error("need a resume file and a job file (or --list-roles / --bullets)")
+        ap.error("need a resume file and a job file (or --list-roles / --bullets / --ats)")
 
     resume_text = extract_text(Path(args.resume))
     job_text = extract_text(Path(args.job))
-    report = analyze(resume_text, job_text, top_k=args.top, semantic=args.semantic, role=args.role)
+    report = analyze(resume_text, job_text, top_k=args.top, semantic=args.semantic, role=args.role,
+                     layout=inspect_file(Path(args.resume)))
 
     if args.json:
         json.dump(report, sys.stdout, indent=2)

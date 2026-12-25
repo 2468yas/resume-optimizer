@@ -1,0 +1,23 @@
+SAM CARTER
+✉ sam.carter@example.com | ☎ | Denver, CO
+
+WHO I AM
+ML engineer who likes turning messy data into models that actually ship.
+
+WHERE I'VE WORKED
+DATAWORKS LABS
+Machine Learning Engineer, Jun 2024 - Present
+• Fine-tuned a BERT classifier in PyTorch that raised support-ticket routing accuracy from 81% to 93%
+• Built a feature pipeline in Spark and Airflow processing 40M events a day
+• Cut model serving p99 latency by 35% by moving inference to ONNX Runtime
+
+My Toolbox:
+Python, PyTorch, TensorFlow, scikit-learn, Spark, Airflow, SQL, Docker, Kubernetes, CUDA
+
+THINGS I'VE BUILT
+Pantry Vision - recipe ideas from a fridge photo
+• Trained a YOLOv8 detector on 6k labeled images, 0.87 mAP on the held-out set
+• Served it with FastAPI and React, 300 weekly users
+
+SCHOOLING
+Example State University - B.S. Computer Science, 2024

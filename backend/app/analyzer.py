@@ -4,13 +4,15 @@ Puts together the skill extractor (taxonomy + synonyms) and the TF-IDF
 keyword extractor, and spits out one report dict that the CLI / API / UI use.
 With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
-is (roles.py) and lists skills that role usually expects, and grades how well
-each resume bullet is written (bullets.py).
+is (roles.py) and lists skills that role usually expects, grades how well
+each resume bullet is written (bullets.py), and checks the format for stuff that
+trips up ATS parsers (ats.py).
 """
 
 from __future__ import annotations
 
 from . import matcher
+from .ats import ats_report
 from .bullets import bullet_report
 from .keywords import term_counts, tokenize, top_keywords
 from .roles import role_report
@@ -25,6 +27,7 @@ KEYWORD_WEIGHT = 0.4
 SEMANTIC_WEIGHT = 0.3
 MAX_WEAK_SPOT_TIPS = 3
 MAX_BULLET_TIPS = 2  # the full list is in report["bullets"]["tips"]
+MAX_ATS_TIPS = 3  # same idea, full list in report["ats"]["tips"]
 
 
 def _skill_terms() -> set[str]:
@@ -60,8 +63,10 @@ def _semantic(resume_text: str, job_text: str, model=None) -> dict:
 
 def analyze(
     resume_text: str, job_text: str, top_k: int = 25, semantic: bool = False, model=None,
-    role: str = "auto",
+    role: str = "auto", layout: dict | None = None,
 ) -> dict:
+    """layout = what ats.inspect_file() found in the resume file (columns, tables, pages...).
+    None when the resume was pasted as text, then the file-only ATS checks get skipped."""
     resume_skills = extract_skills(resume_text)
     job_skills = extract_skills(job_text)
 
@@ -122,6 +127,8 @@ def analyze(
     role_info = role_report(job_text, resume_text, role=role)
     # bullet writing quality. the role only picks which metric ideas to suggest. doesn't touch the score
     bullets = bullet_report(resume_text, role=role_info["id"])
+    # ATS format checks (contact info, headers, columns, tables, pages). doesn't touch the score either
+    ats = ats_report(resume_text, layout)
 
     return {
         "scores": {
@@ -137,15 +144,24 @@ def analyze(
         "semantic": sem,
         "role": role_info,
         "bullets": bullets,
+        "ats": ats,
         "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem, role_info,
-                                    bullets),
+                                    bullets, ats),
     }
 
 
 def _suggestions(
-    missing_skills, missing_kw, matched_skills, sections, sem=None, role=None, bullets=None,
+    missing_skills, missing_kw, matched_skills, sections, sem=None, role=None, bullets=None, ats=None,
 ) -> list[str]:
     tips = []
+    ats_fails, ats_warns = [], []
+    if ats:
+        # ats["tips"] is already fails first, then warnings, so split it at the number of fails
+        n_fail = sum(c["status"] == "fail" for c in ats["checks"])
+        ats_tips = ats["tips"][:MAX_ATS_TIPS]
+        ats_fails, ats_warns = ats_tips[:n_fail], ats_tips[n_fail:]
+    # hard format fails go first: if the ATS can't read the resume, nothing else matters
+    tips.extend(ats_fails)
     for row in missing_skills[:5]:
         tips.append(
             f'Add "{row["skill"]}" if you actually have it (posting mentions it {row["job_mentions"]}x)'
@@ -169,6 +185,8 @@ def _suggestions(
     if bullets:
         # biggest bullet-writing problems (already sorted by how many bullets they hit)
         tips.extend(bullets["tips"][:MAX_BULLET_TIPS])
+    # smaller format warnings (add a phone, rename a header, one column...) after the content stuff
+    tips.extend(ats_warns)
     for sec in sections["missing_expected"]:
         tips.append(f'No "{sec}" section found - ATS parsers look for that header')
     return tips

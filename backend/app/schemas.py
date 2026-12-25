@@ -133,6 +133,54 @@ class BulletsRequest(BaseModel):
                       "fullstack, ml, data, systems")
 
 
+class ContactInfo(BaseModel):
+    # each one is None when it wasn't found
+    email: str | None
+    phone: str | None
+    linkedin: str | None
+    github: str | None
+    website: str | None
+    location: str | None
+
+
+class UnusualHeader(BaseModel):
+    header: str  # the header line as written ("WHERE I'VE WORKED")
+    suggestion: str  # the standard name an ATS looks for ("Experience")
+
+
+class FileLayout(BaseModel):
+    # what ats.inspect_file() saw in the actual PDF / DOCX
+    file_type: str  # pdf / docx
+    pages: int | None  # None when the file doesn't say (some DOCX)
+    multi_column: bool
+    column_pages: list[int]  # PDF pages that look multi-column (1-based)
+    tables: int
+    images: int
+    text_boxes: int  # DOCX only
+    scanned: bool  # PDF with no selectable text
+    header_footer_contact: bool  # DOCX: contact info only in the page header/footer
+
+
+class AtsCheck(BaseModel):
+    # email, phone, links, headers, pages, columns, tables, readable, header_footer, images, characters
+    id: str
+    label: str
+    status: str  # pass / warn / fail / skip (skip = needs the file, resume was pasted as text)
+    message: str
+
+
+class AtsReport(BaseModel):
+    score: int | None  # 0-100 over the checks that ran (pass = 1, warn = 0.5, fail = 0)
+    file_type: str  # pdf / docx / text
+    pages: int
+    pages_estimated: bool  # True = guessed from the word count
+    contact: ContactInfo
+    unusual_headers: list[UnusualHeader]
+    layout: FileLayout | None  # None for pasted text / .txt
+    checks: list[AtsCheck]
+    tips: list[str]  # fails first, then warnings
+
+
 class AnalyzeResponse(BaseModel):
     scores: Scores
     skills: SkillsReport
@@ -141,6 +189,7 @@ class AnalyzeResponse(BaseModel):
     semantic: SemanticReport | None = None  # only there when semantic=true was asked for
     role: RoleReport
     bullets: BulletsReport
+    ats: AtsReport
     suggestions: list[str]
 
 

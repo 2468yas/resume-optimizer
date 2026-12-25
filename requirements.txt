@@ -13,3 +13,4 @@ pytest
 httpx  # FastAPI's TestClient needs it
 ruff  # linter, CI runs `ruff check .`
 pyyaml  # tests read the CI workflow file
+fpdf2  # tests + eval/make_sample_pdfs.py build small PDFs for the ATS layout checks

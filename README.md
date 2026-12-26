@@ -16,7 +16,8 @@ An NLP tool that compares your resume against a job posting and tells you exactl
 - **Role presets**: figures out what kind of SWE role a posting is for (backend, frontend, full-stack, ML/AI, data, or systems/HPC) with a confidence %, and lists skills that role usually expects that neither the posting nor your resume mention (postings leave stuff out, the next one probably won't). Auto-detected by default, or force one with `--role ml` / `role=ml`. Falls back to "General SWE" basics when a posting is too vague to tell. Doesn't change the score, it's extra context
 - **Bullet quality checker**: grades every bullet under Experience / Projects / Leadership (0-100) the way a recruiter skims them: does it open with a strong action verb (`Built`, `Fine-tuned`, `Parallelized`) or a weak one (`Helped`, `Worked on`, `Responsible for`), does it have a number in it, any vague filler (`various`, `etc`, `familiar with`, `utilized`), is it too short or too long, is the tense right (past roles in past tense, no mixing inside a role, current roles can be present tense), any `I` / `my` / `we`, and are you starting 3+ bullets with the same verb. The "add a number" tip is role-aware (p99 latency for backend, F1 for ML, GFLOPS / speedup for HPC...). Handles PDF line wraps and resumes whose bullet symbols got lost. Shows up in every report, or run it alone with `--bullets` / `POST /bullets` (no job posting needed). Doesn't change the match score
 - **ATS format checks**: the stuff that gets a resume tossed before a human sees it. Contact info (email, phone, LinkedIn / GitHub / portfolio), cute section headers an ATS won't recognize (`WHERE I'VE WORKED` -> rename to `Experience`, `My Toolbox:` -> `Skills`), page count, and icons / emoji that come out as garbage. Upload the actual PDF or DOCX and it also looks at the layout: multi-column / sidebar templates (it finds the empty vertical strip between columns, and doesn't get fooled by right-aligned dates), tables, Word text boxes, contact info hidden in the Word page header, images, and scanned PDFs with no selectable text. Each check is pass / warn / fail with a fix, rolled up into a 0-100 ATS score. Shows up in every report (hard fails go to the top of the suggestions), or run it alone with `--ats` / `POST /ats`. Doesn't change the match score
-- **CI** (GitHub Actions): every push and PR runs `ruff check` + the pytest suite on Python 3.11, 3.12 and 3.13
+- **Web app** (React + Vite + TypeScript + Tailwind, in `frontend/`): drop in a PDF / DOCX / TXT resume or paste it, paste a job posting, pick a role (or let it auto-detect), optionally turn on semantic matching, and get the whole report on one page: score tiles, detected role + what that role usually wants, suggestions, missing / matched skills (with "reword" flags), missing keywords, every bullet graded (worst first) and the ATS checklist. No resume handy? One click loads the fake sample resume, and there's a sample posting for each role (Backend, Frontend, Full-Stack, ML / AI, Data, Systems / HPC). Shows a warning if the API isn't running
+- **CI** (GitHub Actions): every push and PR runs `ruff check` + the pytest suite on Python 3.11, 3.12 and 3.13, plus a frontend job that runs the vitest unit tests and type-checks + builds the React app
 
 ## Quick start
 
@@ -47,6 +48,22 @@ python -m backend.app.cli eval/samples/two_column_resume.pdf --ats
 python -m backend.app.cli eval/samples/ats_problems_resume.txt --ats --json
 ```
 
+### Run the web app
+
+Two terminals, one for the API and one for the frontend:
+
+```bash
+# 1) the API
+uvicorn backend.app.main:app --reload
+
+# 2) the frontend (needs Node 20+)
+cd frontend
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Then click "Use the sample resume" + one of the sample postings and hit Analyze, or upload your own. The frontend talks to `http://localhost:8000` by default; copy `frontend/.env.example` to `frontend/.env` and change `VITE_API_URL` to point it somewhere else. `npm run build` type-checks and builds a static site into `frontend/dist/`, `npm test` runs the unit tests.
+
 ### Run the API
 
 ```bash
@@ -63,6 +80,7 @@ uvicorn backend.app.main:app --reload
 | `POST` | `/roles/detect` | JSON: `{"job_text": ...}`, returns the best-guess role, confidence and every role's share |
 | `POST` | `/bullets` | JSON: `{"resume_text": ..., "role": "general"}`, returns just the bullet quality report |
 | `POST` | `/ats` | multipart form: `resume` file (or `resume_text`), returns just the ATS format report |
+| `GET` | `/samples` | nothing, returns the fake demo resume + one sample posting per role (`{resume, jobs: [{role, label, text}]}`), what the web app's "try a sample" buttons load |
 
 `role` is `auto` (default, detect it from the posting) or one of `backend`, `frontend`, `fullstack`, `ml`, `data`, `systems`; anything else is a `422`. Every report has a `role` block: `id`, `label`, `auto_detected`, `confidence`, `candidates` (all roles ranked), `core_skills_on_resume`, and `common_skills_missing`.
 
@@ -88,7 +106,7 @@ curl -s http://localhost:8000/analyze/text -H 'Content-Type: application/json' \
            '{resume_text: $r, job_text: $j, semantic: true}')"
 ```
 
-Bad uploads get clear errors instead of a crash: unsupported file type -> `415`, file over 5 MB -> `413`, empty/unreadable resume -> `422`. CORS is open for the Vite dev server (`localhost:5173`) so the upcoming React frontend can call it.
+Bad uploads get clear errors instead of a crash: unsupported file type -> `415`, file over 5 MB -> `413`, empty/unreadable resume -> `422`. CORS is open for the Vite dev server (`localhost:5173`) so the React frontend can call it.
 
 Sample CLI output:
 
@@ -131,15 +149,23 @@ backend/app/
   roles.py       role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC) + role detection
   bullets.py     bullet quality checker (action verbs, metrics, weak phrases, length, tense, pronouns)
   ats.py         ATS format checks (contact info, section headers, pages, columns, tables, text boxes, icons)
+  samples.py     fake demo resume + sample postings for GET /samples
   cli.py         terminal interface
-.github/workflows/ci.yml   CI: ruff + pytest on every push / PR
+.github/workflows/ci.yml   CI: ruff + pytest on every push / PR, plus the frontend build + vitest
+frontend/        React + Vite + TypeScript + Tailwind web app
+  src/App.tsx              the page: form on the left, report on the right
+  src/components/          InputForm (resume upload/paste, job, role, semantic), Report (all the cards), ui bits
+  src/api.ts               fetch wrapper for the API (+ builds the /analyze form)
+  src/types.ts             TS copies of the API models (tests/test_frontend.py checks they match schemas.py)
+  src/format.ts            score colors, input validation and other small helpers (unit tested in format.test.ts)
 experiments/     side experiments (TF-IDF vs embeddings)
 eval/samples/    fake resumes + job posting for demos/tests (weak_bullets_resume.txt = every bullet mistake,
                  ats_problems_resume.txt = every ATS format mistake, two_column_resume.pdf = sidebar template)
 eval/make_sample_pdfs.py   rebuilds the sample PDF (fpdf2)
 eval/samples/jobs/  fake postings for each role: backend, frontend, fullstack, ml, data, systems
 tests/           pytest suite (conftest.py has a fake embedding model so tests never load torch;
-                 test_ats.py builds its PDFs / DOCX files on the fly)
+                 test_ats.py builds its PDFs / DOCX files on the fly; test_frontend.py checks /samples
+                 and that frontend/src/types.ts still matches schemas.py)
 ```
 
 Put your own real resume in `eval/private/` (it's gitignored).
@@ -150,9 +176,11 @@ Put your own real resume in `eval/private/` (it's gitignored).
 ruff check .        # lint (rules pinned in pyproject.toml)
 ruff check . --fix  # auto-fix import order etc.
 python -m pytest -q
+
+cd frontend && npm test && npm run build   # frontend unit tests + type-check + build
 ```
 
-CI runs the exact same two commands on every push and pull request (see the badge up top). It installs CPU-only torch so the run stays fast, and no test ever downloads the embedding model: the semantic tests swap in a tiny bag-of-words fake (`tests/conftest.py`).
+CI runs the exact same commands on every push and pull request (see the badge up top). It installs CPU-only torch so the run stays fast, and no test ever downloads the embedding model: the semantic tests swap in a tiny bag-of-words fake (`tests/conftest.py`).
 
 ## Roadmap
 

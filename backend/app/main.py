@@ -13,6 +13,7 @@ Endpoints:
     POST /roles/detect   -> just guess the role of a job posting
     POST /bullets        -> just grade the resume bullets (no job posting needed)
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
+    GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
@@ -33,6 +34,7 @@ from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
+from .samples import load_samples
 from .schemas import (
     AnalyzeResponse,
     AnalyzeTextRequest,
@@ -43,9 +45,10 @@ from .schemas import (
     DetectRoleResponse,
     HealthResponse,
     RolePresetInfo,
+    SamplesResponse,
 )
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -171,3 +174,9 @@ async def ats(
     # upload the real PDF/DOCX to get the layout checks too (columns, tables, page count)
     text, layout = await _resume_from_form(resume, resume_text)
     return ats_report(text, layout)
+
+
+@app.get("/samples", response_model=SamplesResponse)
+def samples() -> dict:
+    # all fake data from eval/samples/, so the frontend can be tried without a real resume
+    return load_samples()

@@ -215,3 +215,14 @@ class DetectRoleResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     version: str
+
+
+class SampleJob(BaseModel):
+    role: str  # role preset id: backend / frontend / fullstack / ml / data / systems
+    label: str
+    text: str  # the fake posting
+
+
+class SamplesResponse(BaseModel):
+    resume: str  # the fake demo resume (eval/samples/sample_resume.txt)
+    jobs: list[SampleJob]  # one per role preset, same order as GET /roles

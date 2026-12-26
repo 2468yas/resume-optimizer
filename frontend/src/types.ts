@@ -1,0 +1,189 @@
+// TypeScript copies of the pydantic models in backend/app/schemas.py.
+// Same names + same fields on purpose: tests/test_frontend.py checks they haven't drifted apart.
+
+export interface Scores {
+  overall: number;
+  keyword_overall: number;
+  semantic_match?: number | null; // only when semantic scoring ran
+  skills_coverage: number | null; // null = the posting names no known skills
+  keyword_coverage: number | null;
+}
+
+export interface SkillRow {
+  skill: string;
+  category: string;
+  job_mentions: number;
+  resume_mentions?: number | null;
+  synonym?: boolean | null; // true = same skill, different wording
+  tip?: string | null;
+}
+
+export interface SkillsReport {
+  matched: SkillRow[];
+  missing: SkillRow[];
+  extra_on_resume: string[];
+}
+
+export interface KeywordRow {
+  keyword: string;
+  importance: number;
+  resume_mentions: number;
+}
+
+export interface KeywordsReport {
+  matched: KeywordRow[];
+  missing: KeywordRow[];
+}
+
+export interface SectionsReport {
+  found: string[];
+  missing_expected: string[];
+}
+
+export interface SemanticMatch {
+  requirement: string;
+  best_bullet: string;
+  score: number;
+}
+
+export interface SemanticReport {
+  score: number | null;
+  covered: number;
+  total: number;
+  matches: SemanticMatch[];
+  weak_spots: SemanticMatch[];
+  error?: string | null;
+}
+
+export interface RoleCandidate {
+  id: string;
+  label: string;
+  score: number;
+}
+
+export interface RoleReport {
+  id: string;
+  label: string;
+  auto_detected: boolean;
+  confidence: number | null;
+  candidates: RoleCandidate[];
+  core_skills_on_resume: string[];
+  common_skills_missing: string[];
+}
+
+export interface BulletIssue {
+  code: string;
+  message: string;
+}
+
+export interface BulletCheck {
+  text: string;
+  section: string;
+  entry: string;
+  score: number;
+  verb_strength: "strong" | "ok" | "weak" | "none";
+  tense: string | null;
+  has_metric: boolean;
+  words: number;
+  issues: BulletIssue[];
+}
+
+export interface OverusedVerb {
+  verb: string;
+  count: number;
+}
+
+export interface BulletsReport {
+  score: number | null;
+  total: number;
+  strong_starts: number;
+  with_metrics: number;
+  tense: string | null;
+  metric_ideas: string;
+  overused_verbs: OverusedVerb[];
+  bullets: BulletCheck[];
+  tips: string[];
+}
+
+export interface ContactInfo {
+  email: string | null;
+  phone: string | null;
+  linkedin: string | null;
+  github: string | null;
+  website: string | null;
+  location: string | null;
+}
+
+export interface UnusualHeader {
+  header: string;
+  suggestion: string;
+}
+
+export interface FileLayout {
+  file_type: string;
+  pages: number | null;
+  multi_column: boolean;
+  column_pages: number[];
+  tables: number;
+  images: number;
+  text_boxes: number;
+  scanned: boolean;
+  header_footer_contact: boolean;
+}
+
+export type CheckStatus = "pass" | "warn" | "fail" | "skip";
+
+export interface AtsCheck {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  message: string;
+}
+
+export interface AtsReport {
+  score: number | null;
+  file_type: string;
+  pages: number;
+  pages_estimated: boolean;
+  contact: ContactInfo;
+  unusual_headers: UnusualHeader[];
+  layout: FileLayout | null;
+  checks: AtsCheck[];
+  tips: string[];
+}
+
+export interface AnalyzeResponse {
+  scores: Scores;
+  skills: SkillsReport;
+  keywords: KeywordsReport;
+  sections: SectionsReport;
+  semantic?: SemanticReport | null;
+  role: RoleReport;
+  bullets: BulletsReport;
+  ats: AtsReport;
+  suggestions: string[];
+}
+
+export interface RolePresetInfo {
+  id: string;
+  label: string;
+  description: string;
+  skills: string[];
+  sample_job: string | null;
+}
+
+export interface SampleJob {
+  role: string;
+  label: string;
+  text: string;
+}
+
+export interface SamplesResponse {
+  resume: string;
+  jobs: SampleJob[];
+}
+
+export interface HealthResponse {
+  status: string;
+  version: string;
+}

@@ -53,3 +53,13 @@ def test_dev_tools_in_requirements():
 def test_readme_has_ci_badge():
     readme = (ROOT / "README.md").read_text()
     assert "actions/workflows/ci.yml/badge.svg" in readme
+
+
+def test_workflow_builds_frontend(workflow):
+    # the frontend job type-checks + builds the React app and runs its unit tests
+    job = workflow["jobs"]["frontend"]
+    assert job["defaults"]["run"]["working-directory"] == "frontend"
+    cmds = " ".join(s.get("run", "") for s in job["steps"])
+    assert "npm ci" in cmds
+    assert "npm run build" in cmds
+    assert "npm test" in cmds

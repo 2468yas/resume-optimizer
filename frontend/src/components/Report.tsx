@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { formatScore, scoreTone, STATUS_CLASSES, TONE_CLASSES } from "../format";
 import type { AnalyzeResponse, BulletCheck } from "../types";
+import ChartsCard from "./Charts";
 import { Card, Chip, Empty, ScoreTile } from "./ui";
 
 export default function Report({ report }: { report: AnalyzeResponse }) {
@@ -54,6 +55,7 @@ export default function Report({ report }: { report: AnalyzeResponse }) {
         )}
       </Card>
 
+      <ChartsCard charts={report.charts} />
       <SkillsAndKeywords report={report} />
       {semantic && <SemanticCard report={report} />}
       <BulletsCard report={report} />

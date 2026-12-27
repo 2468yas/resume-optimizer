@@ -16,7 +16,8 @@ An NLP tool that compares your resume against a job posting and tells you exactl
 - **Role presets**: figures out what kind of SWE role a posting is for (backend, frontend, full-stack, ML/AI, data, or systems/HPC) with a confidence %, and lists skills that role usually expects that neither the posting nor your resume mention (postings leave stuff out, the next one probably won't). Auto-detected by default, or force one with `--role ml` / `role=ml`. Falls back to "General SWE" basics when a posting is too vague to tell. Doesn't change the score, it's extra context
 - **Bullet quality checker**: grades every bullet under Experience / Projects / Leadership (0-100) the way a recruiter skims them: does it open with a strong action verb (`Built`, `Fine-tuned`, `Parallelized`) or a weak one (`Helped`, `Worked on`, `Responsible for`), does it have a number in it, any vague filler (`various`, `etc`, `familiar with`, `utilized`), is it too short or too long, is the tense right (past roles in past tense, no mixing inside a role, current roles can be present tense), any `I` / `my` / `we`, and are you starting 3+ bullets with the same verb. The "add a number" tip is role-aware (p99 latency for backend, F1 for ML, GFLOPS / speedup for HPC...). Handles PDF line wraps and resumes whose bullet symbols got lost. Shows up in every report, or run it alone with `--bullets` / `POST /bullets` (no job posting needed). Doesn't change the match score
 - **ATS format checks**: the stuff that gets a resume tossed before a human sees it. Contact info (email, phone, LinkedIn / GitHub / portfolio), cute section headers an ATS won't recognize (`WHERE I'VE WORKED` -> rename to `Experience`, `My Toolbox:` -> `Skills`), page count, and icons / emoji that come out as garbage. Upload the actual PDF or DOCX and it also looks at the layout: multi-column / sidebar templates (it finds the empty vertical strip between columns, and doesn't get fooled by right-aligned dates), tables, Word text boxes, contact info hidden in the Word page header, images, and scanned PDFs with no selectable text. Each check is pass / warn / fail with a fix, rolled up into a 0-100 ATS score. Shows up in every report (hard fails go to the top of the suggestions), or run it alone with `--ats` / `POST /ats`. Doesn't change the match score
-- **Web app** (React + Vite + TypeScript + Tailwind, in `frontend/`): drop in a PDF / DOCX / TXT resume or paste it, paste a job posting, pick a role (or let it auto-detect), optionally turn on semantic matching, and get the whole report on one page: score tiles, detected role + what that role usually wants, suggestions, missing / matched skills (with "reword" flags), missing keywords, every bullet graded (worst first) and the ATS checklist. No resume handy? One click loads the fake sample resume, and there's a sample posting for each role (Backend, Frontend, Full-Stack, ML / AI, Data, Systems / HPC). Shows a warning if the API isn't running
+- **Charts** (Plotly): three charts in every report. *Skill coverage by category* stacks what the posting asks for per kind of skill (Languages, Backend, Frontend, ML / AI, Data, Systems / HPC, DevOps...) into green = on your resume vs red = missing, weighted by how often the posting mentions each skill, so you see at a glance that e.g. an ML posting is 80% ML skills and you show none of them. *Keyword coverage* is the posting's top 15 non-skill keywords by importance, green if you have them. *Section by section* shows how many of the posting's skills / keywords each resume section mentions (hover for word count, bullet count and average bullet score), which catches skills that only sit in your Skills list and never show up in a bullet. The backend builds plain Plotly JSON, the web app draws it with plotly.js (lazy-loaded, so the page doesn't get slower), and the CLI can save all three as a standalone web page with `--charts charts.html`. The plain terminal report also gets a text version of the category chart. Doesn't change the score
+- **Web app** (React + Vite + TypeScript + Tailwind, in `frontend/`): drop in a PDF / DOCX / TXT resume or paste it, paste a job posting, pick a role (or let it auto-detect), optionally turn on semantic matching, and get the whole report on one page: score tiles, detected role + what that role usually wants, suggestions, the three Plotly charts (tabs to switch, hover for details), missing / matched skills (with "reword" flags), missing keywords, every bullet graded (worst first) and the ATS checklist. No resume handy? One click loads the fake sample resume, and there's a sample posting for each role (Backend, Frontend, Full-Stack, ML / AI, Data, Systems / HPC). Shows a warning if the API isn't running
 - **CI** (GitHub Actions): every push and PR runs `ruff check` + the pytest suite on Python 3.11, 3.12 and 3.13, plus a frontend job that runs the vitest unit tests and type-checks + builds the React app
 
 ## Quick start
@@ -46,6 +47,9 @@ python -m backend.app.cli my_resume.pdf --bullets --role ml --json
 # just the ATS format checks, no job posting needed (use the real PDF/DOCX to get the layout checks)
 python -m backend.app.cli eval/samples/two_column_resume.pdf --ats
 python -m backend.app.cli eval/samples/ats_problems_resume.txt --ats --json
+
+# save the Plotly charts (skill categories, keywords, sections) as a web page, then open it in a browser
+python -m backend.app.cli eval/samples/sample_resume.txt eval/samples/jobs/systems.txt --charts charts.html
 ```
 
 ### Run the web app
@@ -88,6 +92,8 @@ Every report also has a `bullets` block: `score` (average, 0-100), `total`, `str
 
 Every report also has an `ats` block: `score` (0-100, pass = 1, warn = 0.5, fail = 0, skipped checks don't count, capped at 20 for a scanned PDF), `file_type` (`pdf` / `docx` / `text`), `pages` + `pages_estimated` (from the file when it says, otherwise guessed from the word count), `contact` (`email`, `phone`, `linkedin`, `github`, `website`, `location`, each `null` if missing), `unusual_headers` (`header` + the standard `suggestion`), `layout` (what was found in the file: `multi_column`, `column_pages`, `tables`, `text_boxes`, `images`, `scanned`, `header_footer_contact`; `null` for pasted text), `checks` (each with `id`, `label`, `status` = `pass` / `warn` / `fail` / `skip`, and `message`) and `tips` (fails first). Check ids: `email`, `phone`, `links`, `headers`, `pages`, `columns`, `tables`, `readable`, `characters`, plus `header_footer` and `images` when they apply. The layout checks (`columns`, `tables`, `readable`) come back as `skip` when the resume was pasted as text.
 
+Every report also has a `charts` block: `skill_categories` (one row per skill category the posting asks for, biggest first: `category`, `label`, `coverage` 0-100, `job_mentions`, `matched_mentions`, `matched` + `missing` skill names), `keywords` (top 15 by importance: `keyword`, `importance`, `resume_mentions`, `on_resume`), `sections` (resume order: `section`, `label`, `words`, `bullets`, `bullet_score`, and which of the posting's `skills` / `keywords` show up there) and `figures`: ready-to-draw Plotly figures (`id` = `skill_categories` / `keywords` / `sections`, `title`, `description`, `figure` = `{data, layout}`). Pass `figure.data` + `figure.layout` straight to `Plotly.react()`. A chart with nothing to show is left out of `figures`.
+
 ```bash
 curl -F resume=@eval/samples/two_column_resume.pdf http://localhost:8000/ats
 ```
@@ -117,6 +123,12 @@ skills coverage  [##########----------] 48%
 keyword coverage [##------------------] 8%
 role             Backend (detected, 67% sure)
   Backend roles usually also want: System Design, Microservices, Message Queues, gRPC, Spring Boot, Django
+
+coverage by skill category:
+  Languages        [######----] 60%
+  DevOps           [##--------] 25%
+  Backend          [###-------] 33%
+  ...
 
 skills you have that they want (9):
   + Python (job 2x, you 2x)
@@ -149,12 +161,15 @@ backend/app/
   roles.py       role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC) + role detection
   bullets.py     bullet quality checker (action verbs, metrics, weak phrases, length, tense, pronouns)
   ats.py         ATS format checks (contact info, section headers, pages, columns, tables, text boxes, icons)
+  charts.py      chart data + Plotly figure JSON (skill categories, keywords, sections) + HTML export
   samples.py     fake demo resume + sample postings for GET /samples
   cli.py         terminal interface
 .github/workflows/ci.yml   CI: ruff + pytest on every push / PR, plus the frontend build + vitest
 frontend/        React + Vite + TypeScript + Tailwind web app
   src/App.tsx              the page: form on the left, report on the right
-  src/components/          InputForm (resume upload/paste, job, role, semantic), Report (all the cards), ui bits
+  src/components/          InputForm (resume upload/paste, job, role, semantic), Report (all the cards),
+                           Charts (draws the Plotly figures, lazy-loads plotly.js), ui bits
+  src/charts.ts            chart helpers: fit the figure to its card, one-line summary per chart
   src/api.ts               fetch wrapper for the API (+ builds the /analyze form)
   src/types.ts             TS copies of the API models (tests/test_frontend.py checks they match schemas.py)
   src/format.ts            score colors, input validation and other small helpers (unit tested in format.test.ts)
@@ -165,7 +180,8 @@ eval/make_sample_pdfs.py   rebuilds the sample PDF (fpdf2)
 eval/samples/jobs/  fake postings for each role: backend, frontend, fullstack, ml, data, systems
 tests/           pytest suite (conftest.py has a fake embedding model so tests never load torch;
                  test_ats.py builds its PDFs / DOCX files on the fly; test_frontend.py checks /samples
-                 and that frontend/src/types.ts still matches schemas.py)
+                 and that frontend/src/types.ts still matches schemas.py; test_charts.py checks every
+                 figure with the real plotly package so a typo'd property fails the build)
 ```
 
 Put your own real resume in `eval/private/` (it's gitignored).

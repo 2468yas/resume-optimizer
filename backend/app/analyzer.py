@@ -5,8 +5,8 @@ keyword extractor, and spits out one report dict that the CLI / API / UI use.
 With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
 is (roles.py) and lists skills that role usually expects, grades how well
-each resume bullet is written (bullets.py), and checks the format for stuff that
-trips up ATS parsers (ats.py).
+each resume bullet is written (bullets.py), checks the format for stuff that
+trips up ATS parsers (ats.py), and builds the Plotly chart data (charts.py).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 from . import matcher
 from .ats import ats_report
 from .bullets import bullet_report
+from .charts import chart_report
 from .keywords import term_counts, tokenize, top_keywords
 from .roles import role_report
 from .sections import section_report, split_sections
@@ -129,6 +130,8 @@ def analyze(
     bullets = bullet_report(resume_text, role=role_info["id"])
     # ATS format checks (contact info, headers, columns, tables, pages). doesn't touch the score either
     ats = ats_report(resume_text, layout)
+    # chart data + plotly figures (coverage by skill category, keywords, section by section)
+    charts = chart_report(sections, matched, missing, kw_matched, kw_missing, bullets["bullets"])
 
     return {
         "scores": {
@@ -145,6 +148,7 @@ def analyze(
         "role": role_info,
         "bullets": bullets,
         "ats": ats,
+        "charts": charts,
         "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem, role_info,
                                     bullets, ats),
     }

@@ -181,6 +181,47 @@ class AtsReport(BaseModel):
     tips: list[str]  # fails first, then warnings
 
 
+class CategoryCoverage(BaseModel):
+    category: str  # skills_db category: language, backend, ml, systems...
+    label: str  # what the chart calls it ("ML / AI")
+    coverage: int  # 0-100, weighted by how often the posting mentions each skill
+    job_mentions: int  # total mentions of this category's skills in the posting
+    matched_mentions: int  # the part of those your resume covers
+    matched: list[str]  # skill names you show
+    missing: list[str]  # skill names you don't
+
+
+class KeywordBar(BaseModel):
+    keyword: str
+    importance: float
+    resume_mentions: int
+    on_resume: bool
+
+
+class SectionBreakdown(BaseModel):
+    section: str  # canonical section name (experience, projects, skills...)
+    label: str
+    words: int
+    bullets: int
+    bullet_score: int | None  # average bullet score, None if the section has no bullets
+    skills: list[str]  # the posting's skills that show up in this section
+    keywords: list[str]  # the posting's keywords that show up in this section
+
+
+class ChartFigure(BaseModel):
+    id: str  # skill_categories / keywords / sections
+    title: str
+    description: str
+    figure: dict  # plotly figure JSON: {"data": [...], "layout": {...}}, hand it to Plotly.react()
+
+
+class ChartsReport(BaseModel):
+    skill_categories: list[CategoryCoverage]  # biggest category first
+    keywords: list[KeywordBar]  # most important first
+    sections: list[SectionBreakdown]  # resume order
+    figures: list[ChartFigure]  # only the charts that have something to show
+
+
 class AnalyzeResponse(BaseModel):
     scores: Scores
     skills: SkillsReport
@@ -190,6 +231,7 @@ class AnalyzeResponse(BaseModel):
     role: RoleReport
     bullets: BulletsReport
     ats: AtsReport
+    charts: ChartsReport
     suggestions: list[str]
 
 

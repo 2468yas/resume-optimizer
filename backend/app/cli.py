@@ -8,6 +8,7 @@
     python -m backend.app.cli resume.pdf --bullets          # just grade the bullets, no job needed
     python -m backend.app.cli resume.pdf --bullets --role ml
     python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
+    python -m backend.app.cli resume.pdf job.txt --charts charts.html   # + Plotly charts as a web page
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from pathlib import Path
 from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
+from .charts import charts_html
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
 
@@ -46,6 +48,13 @@ def print_report(report: dict) -> None:
         print(f"role             {role['label']} ({how})")
         if role["common_skills_missing"]:
             print(f"  {role['label']} roles usually also want: {', '.join(role['common_skills_missing'])}")
+
+    charts = report.get("charts")
+    if charts and charts["skill_categories"]:
+        # text version of the first chart (--charts FILE.html for the real ones)
+        print("\ncoverage by skill category:")
+        for c in charts["skill_categories"]:
+            print(f"  {c['label']:<16} {_bar(c['coverage'], 10)}")
 
     sk = report["skills"]
     print(f"\nskills you have that they want ({len(sk['matched'])}):")
@@ -133,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="only grade the resume bullets (no job file needed); --role picks the metric ideas")
     ap.add_argument("--ats", action="store_true",
                     help="only run the ATS format checks (no job file needed)")
+    ap.add_argument("--charts", metavar="FILE.html",
+                    help="also save the Plotly charts (skill categories, keywords, sections) as a web page")
     args = ap.parse_args(argv)
 
     if args.list_roles:
@@ -178,6 +189,10 @@ def main(argv: list[str] | None = None) -> int:
         print()
     else:
         print_report(report)
+    if args.charts:
+        Path(args.charts).write_text(charts_html(report["charts"]), encoding="utf-8")
+        # stderr so it doesn't end up inside --json output
+        print(f"charts saved to {args.charts} (open it in a browser)", file=sys.stderr)
     return 0
 
 

@@ -8,6 +8,8 @@ python-multipart
 # nlp / scoring
 scikit-learn
 sentence-transformers
+# charts
+plotly  # only the CLI's --charts HTML export + tests use it, the API builds plain plotly JSON
 # dev
 pytest
 httpx  # FastAPI's TestClient needs it

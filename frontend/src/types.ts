@@ -152,6 +152,53 @@ export interface AtsReport {
   tips: string[];
 }
 
+export interface CategoryCoverage {
+  category: string; // skills_db category: language, backend, ml, systems...
+  label: string; // "ML / AI"
+  coverage: number; // 0-100, weighted by how often the posting mentions each skill
+  job_mentions: number;
+  matched_mentions: number;
+  matched: string[];
+  missing: string[];
+}
+
+export interface KeywordBar {
+  keyword: string;
+  importance: number;
+  resume_mentions: number;
+  on_resume: boolean;
+}
+
+export interface SectionBreakdown {
+  section: string;
+  label: string;
+  words: number;
+  bullets: number;
+  bullet_score: number | null; // null = no bullets in that section
+  skills: string[];
+  keywords: string[];
+}
+
+// a ready-to-draw plotly figure, built by backend/app/charts.py
+export interface PlotlyFigure {
+  data: Record<string, unknown>[];
+  layout: Record<string, unknown>;
+}
+
+export interface ChartFigure {
+  id: string; // skill_categories / keywords / sections
+  title: string;
+  description: string;
+  figure: PlotlyFigure;
+}
+
+export interface ChartsReport {
+  skill_categories: CategoryCoverage[];
+  keywords: KeywordBar[];
+  sections: SectionBreakdown[];
+  figures: ChartFigure[]; // only the charts that have something to show
+}
+
 export interface AnalyzeResponse {
   scores: Scores;
   skills: SkillsReport;
@@ -161,6 +208,7 @@ export interface AnalyzeResponse {
   role: RoleReport;
   bullets: BulletsReport;
   ats: AtsReport;
+  charts: ChartsReport;
   suggestions: string[];
 }
 

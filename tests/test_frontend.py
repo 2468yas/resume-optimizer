@@ -80,7 +80,8 @@ FRONTEND_MODELS = [
     schemas.SemanticMatch, schemas.RoleReport, schemas.RoleCandidate, schemas.BulletsReport,
     schemas.BulletCheck, schemas.BulletIssue, schemas.OverusedVerb, schemas.AtsReport, schemas.AtsCheck,
     schemas.ContactInfo, schemas.UnusualHeader, schemas.FileLayout, schemas.RolePresetInfo,
-    schemas.SamplesResponse, schemas.SampleJob, schemas.HealthResponse,
+    schemas.SamplesResponse, schemas.SampleJob, schemas.HealthResponse, schemas.ChartsReport,
+    schemas.CategoryCoverage, schemas.KeywordBar, schemas.SectionBreakdown, schemas.ChartFigure,
 ]
 
 

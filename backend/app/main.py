@@ -14,6 +14,7 @@ Endpoints:
     POST /bullets        -> just grade the resume bullets (no job posting needed)
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
     GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
+    POST /skills/extract -> spaCy NER on any text: known skills + skill-looking things we don't know yet
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
@@ -32,6 +33,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
+from .ner import skills_extract
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
 from .samples import load_samples
@@ -46,9 +48,11 @@ from .schemas import (
     HealthResponse,
     RolePresetInfo,
     SamplesResponse,
+    SkillsExtractRequest,
+    SkillsExtractResponse,
 )
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -180,3 +184,13 @@ async def ats(
 def samples() -> dict:
     # all fake data from eval/samples/, so the frontend can be tried without a real resume
     return load_samples()
+
+
+@app.post("/skills/extract", response_model=SkillsExtractResponse)
+def skills_extract_endpoint(body: SkillsExtractRequest) -> dict:
+    # handy for checking what the NER sees in one posting / resume / bullet
+    text = _check_text("text", body.text)
+    try:
+        return skills_extract(text)
+    except ImportError as e:  # spaCy isn't installed
+        raise HTTPException(status_code=503, detail=f"spaCy isn't available: {e}") from e

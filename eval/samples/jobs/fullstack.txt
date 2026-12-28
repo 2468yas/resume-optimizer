@@ -23,3 +23,4 @@ Nice to have
 - Tailwind CSS
 - Redis
 - Experience at an early-stage startup
+- Experience with tRPC, Prisma, or Supabase

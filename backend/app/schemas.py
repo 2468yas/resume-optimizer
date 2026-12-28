@@ -222,6 +222,27 @@ class ChartsReport(BaseModel):
     figures: list[ChartFigure]  # only the charts that have something to show
 
 
+class DiscoveredSkill(BaseModel):
+    # something that looks like a skill/tool but isn't in skills_db.py (found by ner.py)
+    term: str
+    mentions: int  # how many times the text mentions it
+    evidence: list[str]  # why we think it's a skill: list / cue / shape / noun_phrase
+    context: str  # the line it was found in
+
+
+class DiscoveredJobSkill(DiscoveredSkill):
+    resume_mentions: int
+    on_resume: bool
+
+
+class DiscoveryReport(BaseModel):
+    engine: str | None  # which spaCy pipeline ran, None if spaCy couldn't load
+    job: list[DiscoveredJobSkill]  # unknown skills in the posting, best guess first
+    resume: list[DiscoveredSkill]  # unknown skills only your resume has
+    missing: list[str]  # posting's unknown skills that aren't on your resume
+    error: str | None  # set when discovery couldn't run (the rest of the report is still fine)
+
+
 class AnalyzeResponse(BaseModel):
     scores: Scores
     skills: SkillsReport
@@ -232,6 +253,7 @@ class AnalyzeResponse(BaseModel):
     bullets: BulletsReport
     ats: AtsReport
     charts: ChartsReport
+    discovered: DiscoveryReport
     suggestions: list[str]
 
 
@@ -268,3 +290,20 @@ class SampleJob(BaseModel):
 class SamplesResponse(BaseModel):
     resume: str  # the fake demo resume (eval/samples/sample_resume.txt)
     jobs: list[SampleJob]  # one per role preset, same order as GET /roles
+
+
+class SkillsExtractRequest(BaseModel):
+    text: str = Field(..., min_length=1, description="any text: a resume, a job posting, a single bullet")
+
+
+class ExtractedSkill(BaseModel):
+    skill: str  # canonical name from skills_db.py
+    category: str
+    count: int
+    variants: list[str]  # the exact wordings used, most common first
+
+
+class SkillsExtractResponse(BaseModel):
+    engine: str
+    skills: list[ExtractedSkill]  # most mentioned first
+    discovered: list[DiscoveredSkill]  # skill-looking things we don't know yet

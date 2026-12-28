@@ -199,6 +199,33 @@ export interface ChartsReport {
   figures: ChartFigure[]; // only the charts that have something to show
 }
 
+// found by backend/app/ner.py: looks like a skill/tool, but isn't in the skill list (so not scored)
+export type Evidence = "list" | "cue" | "shape" | "noun_phrase";
+
+export interface DiscoveredSkill {
+  term: string;
+  mentions: number;
+  evidence: Evidence[]; // why we think it's a skill
+  context: string; // the line it was found in
+}
+
+export interface DiscoveredJobSkill {
+  term: string;
+  mentions: number;
+  evidence: Evidence[];
+  context: string;
+  resume_mentions: number;
+  on_resume: boolean;
+}
+
+export interface DiscoveryReport {
+  engine: string | null; // which spaCy pipeline ran, null if it couldn't load
+  job: DiscoveredJobSkill[]; // in the posting, best guess first
+  resume: DiscoveredSkill[]; // only on the resume
+  missing: string[]; // in the posting but not on the resume
+  error: string | null;
+}
+
 export interface AnalyzeResponse {
   scores: Scores;
   skills: SkillsReport;
@@ -209,6 +236,7 @@ export interface AnalyzeResponse {
   bullets: BulletsReport;
   ats: AtsReport;
   charts: ChartsReport;
+  discovered: DiscoveryReport;
   suggestions: string[];
 }
 

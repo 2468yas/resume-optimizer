@@ -22,3 +22,4 @@ Nice to have
 - Next.js or server-side rendering experience
 - Tailwind CSS or Sass
 - Accessibility audits with screen readers
+- Experience with Storybook, Zustand, or other tools from the React ecosystem

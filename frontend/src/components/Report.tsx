@@ -1,7 +1,7 @@
 // Right side of the page: everything /analyze sends back, biggest stuff first.
 import { useState } from "react";
 
-import { formatScore, scoreTone, STATUS_CLASSES, TONE_CLASSES } from "../format";
+import { evidenceText, formatScore, scoreTone, STATUS_CLASSES, TONE_CLASSES } from "../format";
 import type { AnalyzeResponse, BulletCheck } from "../types";
 import ChartsCard from "./Charts";
 import { Card, Chip, Empty, ScoreTile } from "./ui";
@@ -65,7 +65,7 @@ export default function Report({ report }: { report: AnalyzeResponse }) {
 }
 
 function SkillsAndKeywords({ report }: { report: AnalyzeResponse }) {
-  const { skills, keywords, sections } = report;
+  const { skills, keywords, sections, discovered } = report;
   return (
     <Card title="Skills & keywords">
       <h3 className="text-sm font-semibold text-slate-800">Missing skills ({skills.missing.length})</h3>
@@ -98,6 +98,33 @@ function SkillsAndKeywords({ report }: { report: AnalyzeResponse }) {
       {skills.matched.some((s) => s.synonym) && (
         <p className="mt-2 text-xs text-slate-500">"reword" = same skill, different wording. Hover for the posting's wording.</p>
       )}
+
+      {/* spaCy found these in the posting but they're not in our skill list yet, so they're not scored */}
+      {discovered.job.length > 0 && (
+        <>
+          <h3 className="mt-4 text-sm font-semibold text-slate-800">
+            Other tools the posting mentions ({discovered.job.length})
+          </h3>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {discovered.job.map((d) => (
+              <Chip key={d.term} tone={d.on_resume ? "green" : "slate"} title={evidenceText(d)}>
+                {d.term}
+                {d.on_resume && <span className="text-xs">✓</span>}
+              </Chip>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Not in our skill list yet, so they don't count toward the score. ✓ = on your resume. Hover to see why
+            each one looks like a skill.
+          </p>
+        </>
+      )}
+      {discovered.resume.length > 0 && (
+        <p className="mt-2 text-xs text-slate-500">
+          Also on your resume (not in our list): {discovered.resume.map((d) => d.term).join(", ")}
+        </p>
+      )}
+      {discovered.error && <p className="mt-2 text-xs text-amber-700">Skill discovery skipped: {discovered.error}</p>}
 
       <h3 className="mt-4 text-sm font-semibold text-slate-800">Missing keywords (most important first)</h3>
       <div className="mt-2 flex flex-wrap gap-1.5">

@@ -4,6 +4,10 @@ The real embedding model needs torch + a ~90 MB download, which is way too slow
 (and flaky) for unit tests. FakeModel stands in for it: it turns each sentence
 into a bag-of-words vector, so sentences that share words come out "similar".
 Good enough to check that all the plumbing around the model works.
+
+Same idea for spaCy: tests always use the blank English pipeline + our EntityRuler,
+even if en_core_web_sm happens to be installed, so results are the same on every
+machine and in CI. (test_ner.py fakes a parsed doc to cover the noun-chunk path.)
 """
 
 import re
@@ -12,7 +16,7 @@ import zlib
 import numpy as np
 import pytest
 
-from backend.app import matcher
+from backend.app import matcher, ner
 
 
 class FakeModel:
@@ -29,6 +33,12 @@ class FakeModel:
                 # crc32 instead of hash() because hash() changes between python runs
                 vecs[i, zlib.crc32(word.encode()) % self.dims] += 1
         return vecs
+
+
+@pytest.fixture(autouse=True)
+def blank_spacy(monkeypatch):
+    # None = don't try to load en_core_web_sm, just spacy.blank("en") + the skill EntityRuler
+    monkeypatch.setattr(ner, "MODEL_NAME", None)
 
 
 @pytest.fixture

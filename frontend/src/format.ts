@@ -1,5 +1,5 @@
 // Small display helpers, kept out of the components so they're easy to unit test.
-import type { CheckStatus } from "./types";
+import type { CheckStatus, DiscoveredSkill, Evidence } from "./types";
 
 export const RESUME_EXTENSIONS = [".pdf", ".docx", ".txt"]; // same as backend/app/parsing.py SUPPORTED
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // same 5 MB limit as the API
@@ -62,4 +62,17 @@ export function validateInput(opts: {
 // "fullstack" -> "Full-Stack" style lookups fall back to the raw id if the roles haven't loaded
 export function roleLabel(id: string, roles: { id: string; label: string }[]): string {
   return roles.find((r) => r.id === id)?.label ?? id;
+}
+
+// plain-English reasons for a discovered skill, shown when you hover its chip
+const EVIDENCE_TEXT: Record<Evidence, string> = {
+  list: "listed next to known skills",
+  cue: 'comes after "experience with", "using", ...',
+  shape: "looks like a tool name",
+  noun_phrase: "spaCy parsed it as a noun phrase",
+};
+
+export function evidenceText(d: Pick<DiscoveredSkill, "evidence" | "context">): string {
+  const why = d.evidence.map((e) => EVIDENCE_TEXT[e] ?? e).join(", ");
+  return `${why}\n"${d.context}"`;
 }

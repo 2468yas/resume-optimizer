@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildAnalyzeForm, errorMessage } from "./api";
-import { formatScore, roleLabel, scoreTone, validateInput } from "./format";
+import { evidenceText, formatScore, roleLabel, scoreTone, validateInput } from "./format";
 
 const file = (name: string, size = 10) => new File(["x".repeat(size)], name);
 
@@ -83,5 +83,14 @@ describe("roleLabel", () => {
     const roles = [{ id: "ml", label: "ML/AI" }];
     expect(roleLabel("ml", roles)).toBe("ML/AI");
     expect(roleLabel("data", roles)).toBe("data");
+  });
+});
+
+describe("evidenceText", () => {
+  it("spells out why something looks like a skill, plus where it was found", () => {
+    const text = evidenceText({ evidence: ["cue", "shape"], context: "Experience with ClickHouse" });
+    expect(text).toContain("looks like a tool name");
+    expect(text).toContain('"experience with"');
+    expect(text.endsWith('"Experience with ClickHouse"')).toBe(true);
   });
 });

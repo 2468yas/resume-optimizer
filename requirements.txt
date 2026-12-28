@@ -8,6 +8,8 @@ python-multipart
 # nlp / scoring
 scikit-learn
 sentence-transformers
+spacy  # skill NER (EntityRuler) + discovering unknown skills. works with just spacy.blank("en"),
+       # `python -m spacy download en_core_web_sm` (optional, ~12 MB) adds real noun chunks
 # charts
 plotly  # only the CLI's --charts HTML export + tests use it, the API builds plain plotly JSON
 # dev

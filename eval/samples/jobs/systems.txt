@@ -22,3 +22,4 @@ Nice to have
 - Fortran
 - HIP / ROCm or OpenCL
 - Distributed systems or networking experience
+- Profilers like Valgrind or Intel VTune, and eBPF tracing

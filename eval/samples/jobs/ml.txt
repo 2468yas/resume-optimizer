@@ -22,3 +22,4 @@ Nice to have
 - Experience with LLMs, embeddings, and prompt evaluation
 - Reinforcement learning or RLHF
 - Publications or open source ML projects
+- Experience with vLLM, ONNX Runtime, or Ray for serving and scaling PyTorch models

@@ -23,3 +23,4 @@ Nice to have
 - BigQuery or Redshift
 - Flink or other stream processing
 - Statistics background
+- dbt alongside Dagster, DuckDB, or Looker

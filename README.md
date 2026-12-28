@@ -17,7 +17,8 @@ An NLP tool that compares your resume against a job posting and tells you exactl
 - **Bullet quality checker**: grades every bullet under Experience / Projects / Leadership (0-100) the way a recruiter skims them: does it open with a strong action verb (`Built`, `Fine-tuned`, `Parallelized`) or a weak one (`Helped`, `Worked on`, `Responsible for`), does it have a number in it, any vague filler (`various`, `etc`, `familiar with`, `utilized`), is it too short or too long, is the tense right (past roles in past tense, no mixing inside a role, current roles can be present tense), any `I` / `my` / `we`, and are you starting 3+ bullets with the same verb. The "add a number" tip is role-aware (p99 latency for backend, F1 for ML, GFLOPS / speedup for HPC...). Handles PDF line wraps and resumes whose bullet symbols got lost. Shows up in every report, or run it alone with `--bullets` / `POST /bullets` (no job posting needed). Doesn't change the match score
 - **ATS format checks**: the stuff that gets a resume tossed before a human sees it. Contact info (email, phone, LinkedIn / GitHub / portfolio), cute section headers an ATS won't recognize (`WHERE I'VE WORKED` -> rename to `Experience`, `My Toolbox:` -> `Skills`), page count, and icons / emoji that come out as garbage. Upload the actual PDF or DOCX and it also looks at the layout: multi-column / sidebar templates (it finds the empty vertical strip between columns, and doesn't get fooled by right-aligned dates), tables, Word text boxes, contact info hidden in the Word page header, images, and scanned PDFs with no selectable text. Each check is pass / warn / fail with a fix, rolled up into a 0-100 ATS score. Shows up in every report (hard fails go to the top of the suggestions), or run it alone with `--ats` / `POST /ats`. Doesn't change the match score
 - **Charts** (Plotly): three charts in every report. *Skill coverage by category* stacks what the posting asks for per kind of skill (Languages, Backend, Frontend, ML / AI, Data, Systems / HPC, DevOps...) into green = on your resume vs red = missing, weighted by how often the posting mentions each skill, so you see at a glance that e.g. an ML posting is 80% ML skills and you show none of them. *Keyword coverage* is the posting's top 15 non-skill keywords by importance, green if you have them. *Section by section* shows how many of the posting's skills / keywords each resume section mentions (hover for word count, bullet count and average bullet score), which catches skills that only sit in your Skills list and never show up in a bullet. The backend builds plain Plotly JSON, the web app draws it with plotly.js (lazy-loaded, so the page doesn't get slower), and the CLI can save all three as a standalone web page with `--charts charts.html`. The plain terminal report also gets a text version of the category chart. Doesn't change the score
-- **Web app** (React + Vite + TypeScript + Tailwind, in `frontend/`): drop in a PDF / DOCX / TXT resume or paste it, paste a job posting, pick a role (or let it auto-detect), optionally turn on semantic matching, and get the whole report on one page: score tiles, detected role + what that role usually wants, suggestions, the three Plotly charts (tabs to switch, hover for details), missing / matched skills (with "reword" flags), missing keywords, every bullet graded (worst first) and the ATS checklist. No resume handy? One click loads the fake sample resume, and there's a sample posting for each role (Backend, Frontend, Full-Stack, ML / AI, Data, Systems / HPC). Shows a warning if the API isn't running
+- **Skill NER with spaCy + discovering skills we don't know yet**: every skill and alias in the taxonomy is also loaded into a spaCy `EntityRuler`, so spaCy tags them as `SKILL` entities (it agrees with the regex extractor on every sample, a test checks that). On top of that it looks for tools the taxonomy has never heard of, like `Temporal`, `DuckDB`, `vLLM` or `eBPF`, using three clues: sitting in a list next to known skills (`Go, Temporal, and Redis`), coming right after a cue like "experience with" / "using" / "such as", or just looking like a tool name (`ClickHouse`, `tRPC`, `Socket.IO`, `YOLOv8`). Names, cities, schools, companies, job titles, dates and bullet-starting verbs are filtered out. Every report gets a `discovered` block: the posting's unknown tools (with a check for whether your resume has them, plus why each one looks like a skill) and the ones only your resume has, and the missing ones show up as a suggestion. Works with plain `spacy.blank("en")`; if you also install spaCy's small English model (`python -m spacy download en_core_web_sm`) it adds real noun chunks + filters out dates and numbers. Run it alone on any file with `--skills` / `POST /skills/extract`. Doesn't change the score (it's a smart guess, not a fact)
+- **Web app** (React + Vite + TypeScript + Tailwind, in `frontend/`): drop in a PDF / DOCX / TXT resume or paste it, paste a job posting, pick a role (or let it auto-detect), optionally turn on semantic matching, and get the whole report on one page: score tiles, detected role + what that role usually wants, suggestions, the three Plotly charts (tabs to switch, hover for details), missing / matched skills (with "reword" flags), other tools the posting mentions that aren't in the skill list (hover for why), missing keywords, every bullet graded (worst first) and the ATS checklist. No resume handy? One click loads the fake sample resume, and there's a sample posting for each role (Backend, Frontend, Full-Stack, ML / AI, Data, Systems / HPC). Shows a warning if the API isn't running
 - **CI** (GitHub Actions): every push and PR runs `ruff check` + the pytest suite on Python 3.11, 3.12 and 3.13, plus a frontend job that runs the vitest unit tests and type-checks + builds the React app
 
 ## Quick start
@@ -50,6 +51,10 @@ python -m backend.app.cli eval/samples/ats_problems_resume.txt --ats --json
 
 # save the Plotly charts (skill categories, keywords, sections) as a web page, then open it in a browser
 python -m backend.app.cli eval/samples/sample_resume.txt eval/samples/jobs/systems.txt --charts charts.html
+
+# spaCy skill NER on any one file: the known skills it tagged + tools it thinks are skills but we don't know
+python -m backend.app.cli eval/samples/jobs/ml.txt --skills
+python -m spacy download en_core_web_sm   # optional: real noun chunks for the discovery part
 ```
 
 ### Run the web app
@@ -84,6 +89,7 @@ uvicorn backend.app.main:app --reload
 | `POST` | `/roles/detect` | JSON: `{"job_text": ...}`, returns the best-guess role, confidence and every role's share |
 | `POST` | `/bullets` | JSON: `{"resume_text": ..., "role": "general"}`, returns just the bullet quality report |
 | `POST` | `/ats` | multipart form: `resume` file (or `resume_text`), returns just the ATS format report |
+| `POST` | `/skills/extract` | JSON: `{"text": ...}` (any resume / posting / bullet), returns `engine`, the known `skills` spaCy tagged (`skill`, `category`, `count`, `variants`) and `discovered` (skill-looking things not in the taxonomy) |
 | `GET` | `/samples` | nothing, returns the fake demo resume + one sample posting per role (`{resume, jobs: [{role, label, text}]}`), what the web app's "try a sample" buttons load |
 
 `role` is `auto` (default, detect it from the posting) or one of `backend`, `frontend`, `fullstack`, `ml`, `data`, `systems`; anything else is a `422`. Every report has a `role` block: `id`, `label`, `auto_detected`, `confidence`, `candidates` (all roles ranked), `core_skills_on_resume`, and `common_skills_missing`.
@@ -93,6 +99,14 @@ Every report also has a `bullets` block: `score` (average, 0-100), `total`, `str
 Every report also has an `ats` block: `score` (0-100, pass = 1, warn = 0.5, fail = 0, skipped checks don't count, capped at 20 for a scanned PDF), `file_type` (`pdf` / `docx` / `text`), `pages` + `pages_estimated` (from the file when it says, otherwise guessed from the word count), `contact` (`email`, `phone`, `linkedin`, `github`, `website`, `location`, each `null` if missing), `unusual_headers` (`header` + the standard `suggestion`), `layout` (what was found in the file: `multi_column`, `column_pages`, `tables`, `text_boxes`, `images`, `scanned`, `header_footer_contact`; `null` for pasted text), `checks` (each with `id`, `label`, `status` = `pass` / `warn` / `fail` / `skip`, and `message`) and `tips` (fails first). Check ids: `email`, `phone`, `links`, `headers`, `pages`, `columns`, `tables`, `readable`, `characters`, plus `header_footer` and `images` when they apply. The layout checks (`columns`, `tables`, `readable`) come back as `skip` when the resume was pasted as text.
 
 Every report also has a `charts` block: `skill_categories` (one row per skill category the posting asks for, biggest first: `category`, `label`, `coverage` 0-100, `job_mentions`, `matched_mentions`, `matched` + `missing` skill names), `keywords` (top 15 by importance: `keyword`, `importance`, `resume_mentions`, `on_resume`), `sections` (resume order: `section`, `label`, `words`, `bullets`, `bullet_score`, and which of the posting's `skills` / `keywords` show up there) and `figures`: ready-to-draw Plotly figures (`id` = `skill_categories` / `keywords` / `sections`, `title`, `description`, `figure` = `{data, layout}`). Pass `figure.data` + `figure.layout` straight to `Plotly.react()`. A chart with nothing to show is left out of `figures`.
+
+Every report also has a `discovered` block (spaCy, see `ner.py`): `engine` (which pipeline ran), `job` (tools the posting mentions that aren't in the taxonomy, best guess first: `term`, `mentions`, `evidence`, `context` = the line it came from, `resume_mentions`, `on_resume`), `resume` (unknown tools only your resume has, same fields minus the resume ones), `missing` (the posting's unknown tools your resume doesn't show) and `error` (set if spaCy couldn't load; the rest of the report still works). `evidence` is why it looks like a skill: `list` (in a list next to known skills), `cue` (after "experience with", "using", "such as"...), `shape` (looks like a tool name: CamelCase, dotted, version number) and `noun_phrase` (only with `en_core_web_sm` installed: the parser agrees it's a noun phrase).
+
+```bash
+curl -s http://localhost:8000/skills/extract -H 'Content-Type: application/json' \
+     -d '{"text": "Experience with Postgres, k8s, and Temporal"}'
+# -> skills: PostgreSQL (as "Postgres"), Kubernetes (as "k8s"); discovered: Temporal (cue, list)
+```
 
 ```bash
 curl -F resume=@eval/samples/two_column_resume.pdf http://localhost:8000/ats
@@ -153,6 +167,7 @@ backend/app/
   sections.py    split text into resume sections
   skills_db.py   skill taxonomy + aliases (synonyms)
   skills.py      skill extractor (rule-based NER)
+  ner.py         spaCy EntityRuler built from the taxonomy + discovering unknown skills (lists, cues, noun phrases)
   keywords.py    TF-IDF keyword extraction from job postings
   analyzer.py    puts it all together into one report (+ optional semantic blend)
   schemas.py     API request/response models (pydantic)
@@ -177,11 +192,14 @@ experiments/     side experiments (TF-IDF vs embeddings)
 eval/samples/    fake resumes + job posting for demos/tests (weak_bullets_resume.txt = every bullet mistake,
                  ats_problems_resume.txt = every ATS format mistake, two_column_resume.pdf = sidebar template)
 eval/make_sample_pdfs.py   rebuilds the sample PDF (fpdf2)
-eval/samples/jobs/  fake postings for each role: backend, frontend, fullstack, ml, data, systems
+eval/samples/jobs/  fake postings for each role: backend, frontend, fullstack, ml, data, systems (each one also
+                    names 3 tools that aren't in the taxonomy, test_ner.py checks discovery finds exactly those)
 tests/           pytest suite (conftest.py has a fake embedding model so tests never load torch;
                  test_ats.py builds its PDFs / DOCX files on the fly; test_frontend.py checks /samples
                  and that frontend/src/types.ts still matches schemas.py; test_charts.py checks every
-                 figure with the real plotly package so a typo'd property fails the build)
+                 figure with the real plotly package so a typo'd property fails the build; test_ner.py
+                 checks the spaCy ruler against the regex extractor and fakes a parsed doc for the
+                 noun-chunk path)
 ```
 
 Put your own real resume in `eval/private/` (it's gitignored).
@@ -196,7 +214,7 @@ python -m pytest -q
 cd frontend && npm test && npm run build   # frontend unit tests + type-check + build
 ```
 
-CI runs the exact same commands on every push and pull request (see the badge up top). It installs CPU-only torch so the run stays fast, and no test ever downloads the embedding model: the semantic tests swap in a tiny bag-of-words fake (`tests/conftest.py`).
+CI runs the exact same commands on every push and pull request (see the badge up top). It installs CPU-only torch so the run stays fast, and no test ever downloads the embedding model: the semantic tests swap in a tiny bag-of-words fake (`tests/conftest.py`). Same for spaCy: tests always use the blank English pipeline (even if `en_core_web_sm` is installed) so results match everywhere.
 
 ## Roadmap
 

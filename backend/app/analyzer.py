@@ -6,7 +6,8 @@ With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
 is (roles.py) and lists skills that role usually expects, grades how well
 each resume bullet is written (bullets.py), checks the format for stuff that
-trips up ATS parsers (ats.py), and builds the Plotly chart data (charts.py).
+trips up ATS parsers (ats.py), builds the Plotly chart data (charts.py), and
+uses spaCy (ner.py) to spot tools the posting asks for that our skill list doesn't know yet.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from .ats import ats_report
 from .bullets import bullet_report
 from .charts import chart_report
 from .keywords import term_counts, tokenize, top_keywords
+from .ner import discovery_report
 from .roles import role_report
 from .sections import section_report, split_sections
 from .skills import extract_skills
@@ -29,6 +31,7 @@ SEMANTIC_WEIGHT = 0.3
 MAX_WEAK_SPOT_TIPS = 3
 MAX_BULLET_TIPS = 2  # the full list is in report["bullets"]["tips"]
 MAX_ATS_TIPS = 3  # same idea, full list in report["ats"]["tips"]
+MAX_DISCOVERED_TIP = 4  # how many unknown tools to name in the one "posting also mentions" tip
 
 
 def _skill_terms() -> set[str]:
@@ -132,6 +135,9 @@ def analyze(
     ats = ats_report(resume_text, layout)
     # chart data + plotly figures (coverage by skill category, keywords, section by section)
     charts = chart_report(sections, matched, missing, kw_matched, kw_missing, bullets["bullets"])
+    # tools the posting names that aren't in skills_db.py yet (spaCy NER). doesn't touch the score:
+    # it's a guess, and we don't know how much the posting cares about them
+    discovered = discovery_report(resume_text, job_text)
 
     return {
         "scores": {
@@ -149,13 +155,15 @@ def analyze(
         "bullets": bullets,
         "ats": ats,
         "charts": charts,
+        "discovered": discovered,
         "suggestions": _suggestions(missing, kw_missing, matched, section_report(sections), sem, role_info,
-                                    bullets, ats),
+                                    bullets, ats, discovered),
     }
 
 
 def _suggestions(
     missing_skills, missing_kw, matched_skills, sections, sem=None, role=None, bullets=None, ats=None,
+    discovered=None,
 ) -> list[str]:
     tips = []
     ats_fails, ats_warns = [], []
@@ -170,6 +178,10 @@ def _suggestions(
         tips.append(
             f'Add "{row["skill"]}" if you actually have it (posting mentions it {row["job_mentions"]}x)'
         )
+    if discovered and discovered["missing"]:
+        names = ", ".join(discovered["missing"][:MAX_DISCOVERED_TIP])
+        tips.append(f"Posting also mentions {names} (not in our skill list, so not scored) - "
+                    "add them if you've used them")
     for row in [m for m in matched_skills if m.get("synonym")][:3]:
         tips.append(row["tip"])
     if missing_kw:

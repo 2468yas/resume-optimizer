@@ -9,6 +9,7 @@
     python -m backend.app.cli resume.pdf --bullets --role ml
     python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
     python -m backend.app.cli resume.pdf job.txt --charts charts.html   # + Plotly charts as a web page
+    python -m backend.app.cli job.txt --skills              # spaCy NER: known + unknown skills in one file
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .charts import charts_html
+from .ner import skills_extract
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
 
@@ -65,6 +67,13 @@ def print_report(report: dict) -> None:
     for r in sk["missing"]:
         print(f"  - {r['skill']} (job {r['job_mentions']}x)")
 
+    disc = report.get("discovered")
+    if disc and disc["job"]:
+        print("\nother tools the posting mentions (not in our skill list, not scored):")
+        for d in disc["job"]:
+            mark = "+" if d["on_resume"] else "?"
+            print(f"  {mark} {d['term']}  ({', '.join(d['evidence'])})")
+
     kw = report["keywords"]
     print("\nmissing keywords (most important first):")
     for r in kw["missing"][:12]:
@@ -92,6 +101,22 @@ def print_report(report: dict) -> None:
     print("\nsuggestions:")
     for tip in report["suggestions"]:
         print(f"  * {tip}")
+    print()
+
+
+def print_skills(r: dict) -> None:
+    """--skills mode: what the spaCy NER found in one file."""
+    print(f"\nengine: {r['engine']}")
+    print(f"\nknown skills ({len(r['skills'])}):")
+    for s in r["skills"]:
+        wording = f"  as: {', '.join(s['variants'])}" if s["variants"] != [s["skill"]] else ""
+        print(f"  + {s['skill']} [{s['category']}] {s['count']}x{wording}")
+    print(f"\nlooks like a skill, but not in our list ({len(r['discovered'])}):")
+    for d in r["discovered"]:
+        print(f"  ? {d['term']} {d['mentions']}x  ({', '.join(d['evidence'])})")
+        print(f"      \"{d['context']}\"")
+    if not r["discovered"]:
+        print("  nothing new")
     print()
 
 
@@ -142,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="only grade the resume bullets (no job file needed); --role picks the metric ideas")
     ap.add_argument("--ats", action="store_true",
                     help="only run the ATS format checks (no job file needed)")
+    ap.add_argument("--skills", action="store_true",
+                    help="only run the spaCy skill NER on the first file: known skills + unknown ones")
     ap.add_argument("--charts", metavar="FILE.html",
                     help="also save the Plotly charts (skill categories, keywords, sections) as a web page")
     args = ap.parse_args(argv)
@@ -165,6 +192,16 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  * {tip}")
             print()
         return 0
+    if args.skills:
+        if not args.resume:
+            ap.error("need a file (a resume or a job posting)")
+        report = skills_extract(extract_text(Path(args.resume)))
+        if args.json:
+            json.dump(report, sys.stdout, indent=2)
+            print()
+        else:
+            print_skills(report)
+        return 0
     if args.ats:
         if not args.resume:
             ap.error("need a resume file")
@@ -177,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             print()
         return 0
     if not args.resume or not args.job:
-        ap.error("need a resume file and a job file (or --list-roles / --bullets / --ats)")
+        ap.error("need a resume file and a job file (or --list-roles / --bullets / --ats / --skills)")
 
     resume_text = extract_text(Path(args.resume))
     job_text = extract_text(Path(args.job))

@@ -15,6 +15,9 @@ Endpoints:
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
     GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
     POST /skills/extract -> spaCy NER on any text: known skills + skill-looking things we don't know yet
+    GET  /skills/custom  -> the skills you added yourself + the categories you can pick from
+    POST /skills/custom  -> add one (e.g. a tool the report discovered) so it gets scored from now on
+    DELETE /skills/custom/{skill} -> take one back out
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
@@ -25,24 +28,29 @@ When a PDF/DOCX is uploaded, the ATS checks also look at the file's layout
 
 from __future__ import annotations
 
+import os
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
+from .charts import CATEGORY_LABELS
 from .ner import skills_extract
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
 from .samples import load_samples
 from .schemas import (
+    AddSkillRequest,
     AnalyzeResponse,
     AnalyzeTextRequest,
     AtsReport,
     BulletsReport,
     BulletsRequest,
+    CustomSkill,
+    CustomSkillsResponse,
     DetectRoleRequest,
     DetectRoleResponse,
     HealthResponse,
@@ -51,8 +59,16 @@ from .schemas import (
     SkillsExtractRequest,
     SkillsExtractResponse,
 )
+from .skills_db import (
+    CATEGORIES,
+    SkillExistsError,
+    SkillListError,
+    add_custom_skill,
+    list_custom_skills,
+    remove_custom_skill,
+)
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -67,7 +83,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -194,3 +210,45 @@ def skills_extract_endpoint(body: SkillsExtractRequest) -> dict:
         return skills_extract(text)
     except ImportError as e:  # spaCy isn't installed
         raise HTTPException(status_code=503, detail=f"spaCy isn't available: {e}") from e
+
+
+# ---------- your own skill list ----------
+
+def _skill_edits_allowed() -> bool:
+    # a public demo shouldn't let random visitors edit the skill list, so it can be switched off
+    return os.environ.get("RESUME_OPTIMIZER_SKILL_EDITS", "on").lower() not in ("off", "0", "false", "no")
+
+
+def _require_edits() -> None:
+    if not _skill_edits_allowed():
+        raise HTTPException(status_code=403, detail="editing the skill list is turned off on this server")
+
+
+@app.get("/skills/custom", response_model=CustomSkillsResponse)
+def custom_skills_list() -> dict:
+    return {
+        "categories": [{"id": c, "label": CATEGORY_LABELS.get(c, c.title())} for c in CATEGORIES],
+        "skills": list_custom_skills(),
+        "editable": _skill_edits_allowed(),
+    }
+
+
+@app.post("/skills/custom", response_model=CustomSkill, status_code=201)
+def custom_skills_add(body: AddSkillRequest) -> dict:
+    # after this, the skill counts everywhere: matched / missing skills, the score, the charts
+    _require_edits()
+    try:
+        return add_custom_skill(body.skill, body.category, body.aliases)
+    except SkillExistsError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except SkillListError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+# {skill:path} so names with a slash in them ("Pub/Sub") still work
+@app.delete("/skills/custom/{skill:path}", status_code=204)
+def custom_skills_remove(skill: str) -> Response:
+    _require_edits()
+    if not remove_custom_skill(skill):
+        raise HTTPException(status_code=404, detail=f"{skill!r} isn't one of your added skills")
+    return Response(status_code=204)

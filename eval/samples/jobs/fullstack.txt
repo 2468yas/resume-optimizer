@@ -24,3 +24,4 @@ Nice to have
 - Redis
 - Experience at an early-stage startup
 - Experience with tRPC, Prisma, or Supabase
+- Day-to-day tools: npm, Git, and Docker

@@ -24,3 +24,4 @@ Nice to have
 - Flink or other stream processing
 - Statistics background
 - dbt alongside Dagster, DuckDB, or Looker
+- Comfortable on the command line with psql and awk

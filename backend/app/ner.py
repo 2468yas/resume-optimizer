@@ -16,6 +16,10 @@ Two parts:
    (en_core_web_sm) is installed we use its real noun chunks + part-of-speech tags
    to drop verbs / places / people; without it a list item trimmed down to its
    capitalized words stands in for the noun phrase. Both are lazy-loaded once.
+   Lowercase tool names (gdb, perf, jq, pnpm, wandb) are way harder, since they look
+   just like English words ("build", "metrics"). Those only count when they're a whole
+   list item or come right after a cue ("tools like gdb and perf"), AND the word itself
+   looks like a tool: no vowels / has a digit, or short and not a common English word.
 
 Nothing here changes the match score, it's extra info (a guess, not a fact).
 """
@@ -28,7 +32,7 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 
 from .skills import SkillHit
-from .skills_db import CASE_SENSITIVE, SKILLS
+from .skills_db import all_skills, is_case_sensitive, taxonomy_key
 
 LABEL = "SKILL"
 # set RESUME_OPTIMIZER_SPACY_MODEL="" to always use the blank (rule-based only) pipeline
@@ -93,6 +97,40 @@ ITEM_KILLERS = {
 # the small model calls half of all tool names a person or a place ("Ray", "Prisma", "Zustand")
 NOT_SKILL_ENTS = {"DATE", "TIME", "MONEY", "PERCENT", "CARDINAL", "ORDINAL", "QUANTITY"}
 JOINERS = {".", "-", "+", "#"}  # glued punctuation inside a name: Socket.IO, Ray-Tune, F#
+# lowercase words that show up as list items / after cues in postings and resumes all the time.
+# a lowercase tool name has to get past these (plus spaCy's stop words) to count
+LOWER_WORDS = {
+    # verbs
+    "build", "design", "ship", "deploy", "run", "maintain", "test", "write", "read", "debug", "monitor",
+    "scale", "tune", "profile", "own", "lead", "mentor", "review", "fix", "launch", "migrate", "train",
+    "serve", "evaluate", "analyze", "model", "measure", "operate", "support", "improve", "optimize",
+    "automate", "document", "plan", "manage", "create", "develop", "implement", "code", "deliver",
+    "collaborate", "partner", "communicate", "learn", "grow", "help", "use", "work", "track", "query",
+    # nouns that come up in lists
+    "data", "code", "cloud", "web", "mobile", "backend", "frontend", "infra", "infrastructure", "api",
+    "apis", "sql", "ui", "ux", "state", "cache", "caching", "storage", "compute", "memory", "latency",
+    "throughput", "reliability", "uptime", "security", "privacy", "quality", "performance", "scale",
+    "metrics", "logs", "logging", "traces", "tracing", "alerts", "alerting", "dashboards", "tests",
+    "testing", "docs", "tools", "tooling", "systems", "services", "pipelines", "tables", "schemas",
+    "queries", "models", "features", "products", "users", "customers", "teams", "people", "design",
+    "hardware", "software", "firmware", "network", "networks", "servers", "clusters", "nodes", "jobs",
+    "batch", "streaming", "realtime", "search", "ranking", "recommendations", "payments", "checkout",
+    "auth", "math", "stats", "algebra", "calculus", "theory", "research", "papers", "kernels",
+    "threads", "locks", "async", "sync", "bugs", "issues", "tickets", "incidents", "oncall", "ops",
+    "devops", "mlops", "etc", "others", "more", "similar", "related", "equivalent", "basics", "stuff",
+    "things", "ideas", "fundamentals", "concepts", "patterns", "practices", "hooks", "components",
+    "routing", "forms", "animations", "layouts", "pages", "apps", "games", "scripts", "scripting",
+    "terminal", "shell", "command", "line", "files", "images", "video", "audio", "text", "documents",
+    "english", "spanish", "french", "chinese", "hindi", "arabic", "german", "japanese", "korean",
+    "hours", "days", "weeks", "months", "time", "team", "company", "startup", "remote", "office",
+    "deep", "fast", "low", "high", "big", "small", "large", "new", "modern", "clean", "simple", "good",
+    "context", "content", "props", "events", "fintech", "edtech", "biotech", "adtech", "retail", "gaming",
+    "finance", "banking", "health", "teamwork", "grit", "empathy", "curiosity", "ambiguity", "coffee",
+}
+# English word endings a short lowercase tool name almost never has
+ENGLISH_ENDINGS = ("ing", "ed", "tion", "sion", "ment", "ness", "ity", "ance", "ence", "able", "ible",
+                   "ful", "less", "ous", "ive", "ics", "ly", "ers", "s", "work", "ware", "ship", "tech",
+                   "care", "ism", "ist", "ery", "ory", "ure", "age")
 
 
 # ---------- part 1: the EntityRuler ----------
@@ -101,7 +139,7 @@ def _token_patterns(nlp, term: str) -> list[list[dict]]:
     """Turn one skill term into spaCy token patterns.
     Tokenize it with the same tokenizer as the text, then match each token on its
     lowercase form (or exact casing for the CASE_SENSITIVE ones, same as skills.py)."""
-    cased = next((t for t in (term, term.capitalize(), term.upper()) if t in CASE_SENSITIVE), None)
+    cased = is_case_sensitive(term)
     words = [t.text for t in nlp.make_doc(cased or term)]
     key = "ORTH" if cased else "LOWER"
     pattern = [{key: w if cased else w.lower()} for w in words]
@@ -123,7 +161,7 @@ def _add_ruler(nlp):
     where = {"before": "ner"} if "ner" in nlp.pipe_names else {}
     ruler = nlp.add_pipe("entity_ruler", config=cfg, **where)
     patterns = []
-    for canon, (category, aliases) in SKILLS.items():
+    for canon, (category, aliases) in all_skills().items():
         for term in {canon, *aliases}:
             for p in _token_patterns(nlp, term):
                 patterns.append({"label": LABEL, "pattern": p, "id": canon})
@@ -132,7 +170,8 @@ def _add_ruler(nlp):
 
 
 @lru_cache(maxsize=4)
-def _load_nlp(model_name: str | None):
+def _load_nlp(model_name: str | None, key: tuple = ()):
+    # key = skills_db.taxonomy_key(), so adding your own skill builds a fresh ruler with it in
     import spacy  # lazy: only pay for the import the first time NER is actually used
 
     nlp = None
@@ -148,7 +187,7 @@ def _load_nlp(model_name: str | None):
 
 
 def get_nlp():
-    return _load_nlp(MODEL_NAME)
+    return _load_nlp(MODEL_NAME, taxonomy_key())
 
 
 def engine_name(nlp=None) -> str:
@@ -165,11 +204,12 @@ def parse(text: str, nlp=None):
 
 def _skill_hits(doc) -> dict[str, SkillHit]:
     hits: dict[str, SkillHit] = {}
+    skills = all_skills()
     for ent in doc.ents:
         if ent.label_ != LABEL:
             continue  # with the real model there are ORG / PERSON / ... entities too, skip those
         canon = ent.ent_id_
-        hit = hits.setdefault(canon, SkillHit(canon, SKILLS[canon][0]))
+        hit = hits.setdefault(canon, SkillHit(canon, skills[canon][0]))
         hit.count += 1
         hit.variants[ent.text] += 1
     return hits
@@ -289,6 +329,49 @@ def _name_runs(item, parsed: bool):
     return out
 
 
+def _lower_tool_like(word: str) -> bool:
+    """Is this plain lowercase word probably a tool (gdb, perf, jq, k6) and not English (build, tests)?"""
+    if not re.fullmatch(r"[a-z][a-z0-9]{1,11}", word):
+        return False  # one short lowercase word only (no "clang-tidy": "end-to-end" looks the same)
+    if word in LOWER_WORDS or word in GENERIC:
+        return False
+    if re.search(r"\d", word) or not re.search(r"[aeiouy]", word):
+        return True  # k6, h5py / gdb, npm, jq, pnpm: English words have vowels and no digits
+    # perf, awk, curl, wandb, eslint, tmux... short + no English ending. Only ever checked for
+    # list items / words right after a cue, so random words in a sentence never get here
+    return len(word) <= 8 and not word.endswith(ENGLISH_ENDINGS)
+
+
+def _glued_words(item):
+    """Split an item into words: runs of tokens with no space between them ("k8s", "Socket.IO")."""
+    words, cur = [], []
+    for tok in item:
+        cur.append(tok)
+        if tok.whitespace_:
+            words.append(cur)
+            cur = []
+    if cur:
+        words.append(cur)
+    return words
+
+
+def _lower_runs(item, is_list: bool, cue_starts: set[int]):
+    """Lowercase tool names in one list item. A word counts if it's the whole item (in a list / after
+    a cue: "gdb, valgrind, and Linux") or it comes right after a cue and ends the item ("tools like gdb")."""
+    words = _glued_words(item)
+    out = []
+    for k, word in enumerate(words):
+        if len(word) != 1 or word[0].ent_type_ == LABEL:
+            continue  # known skills are handled by the ruler, and "a.b" style stuff by _name_runs
+        tok = word[0]
+        whole_item = len(words) == 1 and (is_list or any(tok.i >= s for s in cue_starts))
+        right_after_cue = tok.i in cue_starts and k == len(words) - 1
+        # is_stop = spaCy's English stop words ("own", "whatever", "several"...)
+        if (whole_item or right_after_cue) and not tok.is_stop and _lower_tool_like(tok.text):
+            out.append(word)
+    return out
+
+
 def _span_text(run) -> str:
     doc = run[0].doc
     return doc.text[run[0].idx: run[-1].idx + len(run[-1].text)]
@@ -331,7 +414,7 @@ def discover(text: str, nlp=None, doc=None, limit: int = MAX_DISCOVERED) -> list
         first_tok = next((t.i for t in clause if not _is_sep(t) and not t.is_punct), clause[0].i)
 
         for item in items:
-            for run in _name_runs(item, parsed):
+            for run in _name_runs(item, parsed) + _lower_runs(item, is_list, cue_starts):
                 # a cue covers everything after it in the clause: "experience with X, Y, or Z"
                 after_cue = any(run[0].i >= s for s in cue_starts)
                 term = _span_text(run)

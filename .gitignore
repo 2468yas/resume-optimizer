@@ -221,3 +221,6 @@ eval/private/
 # frontend (node)
 node_modules/
 frontend/.env
+
+# your own skill list (added from the web app / cli --add-skill)
+custom_skills.json

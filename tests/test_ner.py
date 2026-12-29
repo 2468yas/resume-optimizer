@@ -15,20 +15,21 @@ from spacy.tokens import Doc
 from backend.app import cli, ner
 from backend.app.analyzer import analyze
 from backend.app.main import app
-from backend.app.skills import extract_skills as regex_extract
+from backend.app.skills import extract_skills_regex as regex_extract
 
 SAMPLES = Path(__file__).resolve().parents[1] / "eval" / "samples"
 SAMPLE_FILES = sorted(SAMPLES.rglob("*.txt"))
 client = TestClient(app)
 
-# the made-up tools planted in each role's sample posting (none of them are in skills_db.py)
+# the made-up tools planted in each role's sample posting (none of them are in skills_db.py).
+# each posting also has a lowercase one or two (gdb, jq, pnpm...), the hardest kind to spot
 PLANTED = {
-    "backend": {"Temporal", "ClickHouse", "Envoy"},
-    "frontend": {"Storybook", "Zustand", "Playwright"},
-    "fullstack": {"tRPC", "Prisma", "Supabase"},
-    "ml": {"vLLM", "ONNX Runtime", "Ray"},
-    "data": {"Dagster", "DuckDB", "Looker"},
-    "systems": {"eBPF", "Intel VTune", "Valgrind"},
+    "backend": {"Temporal", "ClickHouse", "Envoy", "curl", "jq"},
+    "frontend": {"Storybook", "Zustand", "Playwright", "pnpm", "eslint"},
+    "fullstack": {"tRPC", "Prisma", "Supabase", "npm"},
+    "ml": {"vLLM", "ONNX Runtime", "Ray", "wandb"},
+    "data": {"Dagster", "DuckDB", "Looker", "awk"},
+    "systems": {"eBPF", "Intel VTune", "Valgrind", "gdb", "perf"},
 }
 
 # fake resume with lots of stuff that *isn't* a skill: a name, a city, a school, a lab, dates, a GPA
@@ -131,6 +132,48 @@ def test_evidence(text, term, reason):
     assert found[term]["context"] in text
 
 
+# ---------- lowercase tool names (gdb, perf, jq...) ----------
+
+@pytest.mark.parametrize("text, expected", [
+    ("Comfortable with debugging tools like gdb and perf", {"gdb", "perf"}),  # systems
+    ("Experience with jq, awk, and Bash scripting", {"jq", "awk"}),  # data / backend
+    ("Package management with npm or pnpm and Vite", {"pnpm"}),  # frontend ("with" isn't a cue)
+    ("Track experiments using wandb and PyTorch", {"wandb"}),  # ml
+    ("Load test with k6, Docker, and Grafana", {"k6"}),  # digit in it
+    ("Tools: Git, tmux, vim, and Linux", {"tmux", "vim"}),  # list next to known skills
+])
+def test_lowercase_tools(text, expected):
+    assert terms(ner.discover(text)) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "- Design, build, and own backend services in Java and Go",
+    "- Experience with metrics, logs, and traces in Grafana",
+    "- Familiarity with testing, debugging, and profiling in Python",
+    "- Knowledge of caching, sharding, and replication with Redis",
+    "- Experience with hooks, context, and state in React",
+    "- Experience with batch and streaming jobs on Spark",
+    "- Exposure to linear algebra, calculus, and probability using NumPy",
+    "- Experience in fintech, healthcare, or ecommerce using Java",
+    "- Skills: Python, Docker, teamwork, communication, leadership",
+    "- Experience with firmware, middleware, and Linux",
+    "- Comfortable with Python, Go, or whatever fits the job",
+    "- Worked on auth, billing, and search using Django",
+    "- used gdb to fix a crash",  # a lowercase tool in a plain sentence has no list / cue around it
+])
+def test_lowercase_english_words_arent_tools(text):
+    assert ner.discover(text) == []
+
+
+@pytest.mark.parametrize("word, tool", [
+    ("gdb", True), ("npm", True), ("k6", True), ("h5py", True), ("perf", True), ("wandb", True),
+    ("build", False), ("metrics", False), ("testing", False), ("deployed", False), ("teamwork", False),
+    ("clang-tidy", False), ("Temporal", False), ("x", False),
+])
+def test_lower_tool_like(word, tool):
+    assert ner._lower_tool_like(word) is tool
+
+
 def test_plain_capitalized_word_without_evidence_is_ignored():
     # "Orders" / "Platform" have no list, cue or tech-looking shape -> not skills
     assert ner.discover("The Orders Platform team handles checkout.") == []
@@ -219,7 +262,7 @@ def test_discovery_report_checks_the_resume():
     rows = {r["term"]: r for r in rep["job"]}
     assert rows["Temporal"]["on_resume"] and rows["Temporal"]["resume_mentions"] == 1
     assert not rows["ClickHouse"]["on_resume"]
-    assert set(rep["missing"]) == {"ClickHouse", "Envoy"}
+    assert set(rep["missing"]) == {"ClickHouse", "Envoy", "curl", "jq"}
     assert terms(rep["resume"]) == {"Pulumi"}  # Temporal is already in the posting's list
     assert rep["error"] is None and rep["engine"]
 
@@ -236,7 +279,7 @@ def test_analyze_has_discovered_block_and_a_tip():
 def test_discovery_doesnt_change_the_score():
     resume = (SAMPLES / "sample_resume.txt").read_text()
     job = (SAMPLES / "jobs" / "backend.txt").read_text()
-    with_tools = analyze(resume + "\nAlso: Temporal, ClickHouse, Envoy\n", job)
+    with_tools = analyze(resume + "\nAlso: Temporal, ClickHouse, Envoy, curl, jq\n", job)
     without = analyze(resume, job)
     assert with_tools["discovered"]["missing"] == [] and without["discovered"]["missing"]
     assert with_tools["scores"]["skills_coverage"] == without["scores"]["skills_coverage"]

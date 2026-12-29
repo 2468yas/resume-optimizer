@@ -8,6 +8,9 @@ Good enough to check that all the plumbing around the model works.
 Same idea for spaCy: tests always use the blank English pipeline + our EntityRuler,
 even if en_core_web_sm happens to be installed, so results are the same on every
 machine and in CI. (test_ner.py fakes a parsed doc to cover the noun-chunk path.)
+
+And every test gets its own empty custom skill list in a temp folder, so tests never read
+(or write to) the custom_skills.json you made by clicking "add to skill list".
 """
 
 import re
@@ -39,6 +42,13 @@ class FakeModel:
 def blank_spacy(monkeypatch):
     # None = don't try to load en_core_web_sm, just spacy.blank("en") + the skill EntityRuler
     monkeypatch.setattr(ner, "MODEL_NAME", None)
+
+
+@pytest.fixture(autouse=True)
+def custom_skills_file(monkeypatch, tmp_path):
+    path = tmp_path / "custom_skills.json"
+    monkeypatch.setenv("RESUME_OPTIMIZER_CUSTOM_SKILLS", str(path))
+    return path
 
 
 @pytest.fixture

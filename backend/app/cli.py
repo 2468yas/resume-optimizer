@@ -10,6 +10,10 @@
     python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
     python -m backend.app.cli resume.pdf job.txt --charts charts.html   # + Plotly charts as a web page
     python -m backend.app.cli job.txt --skills              # spaCy NER: known + unknown skills in one file
+    python -m backend.app.cli --add-skill Temporal --category backend   # add a discovered tool to your list
+    python -m backend.app.cli --add-skill gdb --category systems --alias GDB
+    python -m backend.app.cli --remove-skill Temporal
+    python -m backend.app.cli --my-skills                   # list the skills you added
 """
 
 from __future__ import annotations
@@ -26,6 +30,14 @@ from .charts import charts_html
 from .ner import skills_extract
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
+from .skills_db import (
+    CATEGORIES,
+    SkillListError,
+    add_custom_skill,
+    custom_path,
+    list_custom_skills,
+    remove_custom_skill,
+)
 
 
 def _bar(pct: int | None, width: int = 20) -> str:
@@ -73,6 +85,7 @@ def print_report(report: dict) -> None:
         for d in disc["job"]:
             mark = "+" if d["on_resume"] else "?"
             print(f"  {mark} {d['term']}  ({', '.join(d['evidence'])})")
+        print("  (add one to your skill list so it gets scored: --add-skill NAME --category CATEGORY)")
 
     kw = report["keywords"]
     print("\nmissing keywords (most important first):")
@@ -117,6 +130,8 @@ def print_skills(r: dict) -> None:
         print(f"      \"{d['context']}\"")
     if not r["discovered"]:
         print("  nothing new")
+    else:
+        print("\nadd one so it counts from now on: --add-skill NAME --category CATEGORY")
     print()
 
 
@@ -152,6 +167,38 @@ def print_ats(a: dict, only_problems: bool = False) -> None:
         print(f"  [{ATS_MARK[c['status']]}] {c['label']}: {c['message']}")
 
 
+def _custom_skills_cli(ap: argparse.ArgumentParser, args) -> int:
+    """--add-skill / --remove-skill / --my-skills. Returns the exit code (1 = didn't work)."""
+    if args.add_skill:
+        if not args.category:
+            ap.error(f"--add-skill needs --category (one of: {', '.join(CATEGORIES)})")
+        try:
+            added = add_custom_skill(args.add_skill, args.category, args.alias)
+        except SkillListError as e:  # already known, empty name...
+            print(f"couldn't add it: {e}", file=sys.stderr)
+            return 1
+        aka = f" (also: {', '.join(added['aliases'])})" if added["aliases"] else ""
+        print(f"added {added['skill']} [{added['category']}]{aka} to {custom_path()}")
+    if args.remove_skill:
+        if not remove_custom_skill(args.remove_skill):
+            print(f"{args.remove_skill!r} isn't one of your added skills", file=sys.stderr)
+            return 1
+        print(f"removed {args.remove_skill}")
+    if args.my_skills:
+        mine = list_custom_skills()
+        if args.json:
+            json.dump(mine, sys.stdout, indent=2)
+            print()
+            return 0
+        print(f"your skills ({len(mine)}), saved in {custom_path()}:")
+        for s in mine:
+            aka = f"  also: {', '.join(s['aliases'])}" if s["aliases"] else ""
+            print(f"  + {s['skill']} [{s['category']}]{aka}")
+        if not mine:
+            print("  none yet, add one with --add-skill NAME --category CATEGORY")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Compare a resume against a job posting")
     ap.add_argument("resume", nargs="?", help="resume file (.pdf, .docx, .txt)")
@@ -171,7 +218,17 @@ def main(argv: list[str] | None = None) -> int:
                     help="only run the spaCy skill NER on the first file: known skills + unknown ones")
     ap.add_argument("--charts", metavar="FILE.html",
                     help="also save the Plotly charts (skill categories, keywords, sections) as a web page")
+    # your own skill list (custom_skills.json): add tools the report discovered so they get scored
+    ap.add_argument("--add-skill", metavar="NAME", help="add a skill to your own list (needs --category)")
+    ap.add_argument("--category", choices=CATEGORIES, help="category for --add-skill")
+    ap.add_argument("--alias", action="append", default=[], metavar="ALIAS",
+                    help="another way people write the skill you're adding (repeat for more)")
+    ap.add_argument("--remove-skill", metavar="NAME", help="remove a skill you added")
+    ap.add_argument("--my-skills", action="store_true", help="list the skills you added")
     args = ap.parse_args(argv)
+
+    if args.add_skill or args.remove_skill or args.my_skills:
+        return _custom_skills_cli(ap, args)
 
     if args.list_roles:
         for p in list_presets():

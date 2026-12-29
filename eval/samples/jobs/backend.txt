@@ -23,3 +23,4 @@ Nice to have
 - AWS experience (EC2, SQS, DynamoDB)
 - Experience writing unit tests and doing code reviews
 - Experience with Temporal, ClickHouse, or Envoy
+- At home in the terminal with tools like curl and jq

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildAnalyzeForm, errorMessage } from "./api";
-import { evidenceText, formatScore, roleLabel, scoreTone, validateInput } from "./format";
+import { evidenceText, formatScore, guessCategory, roleLabel, scoreTone, validateInput } from "./format";
 
 const file = (name: string, size = 10) => new File(["x".repeat(size)], name);
 
@@ -92,5 +92,22 @@ describe("evidenceText", () => {
     expect(text).toContain("looks like a tool name");
     expect(text).toContain('"experience with"');
     expect(text.endsWith('"Experience with ClickHouse"')).toBe(true);
+  });
+});
+
+describe("guessCategory", () => {
+  const cats = ["backend", "data", "frontend", "ml", "systems", "tools"].map((id) => ({ id }));
+  it("follows the role, for every role type", () => {
+    expect(guessCategory("backend", cats)).toBe("backend");
+    expect(guessCategory("frontend", cats)).toBe("frontend");
+    expect(guessCategory("fullstack", cats)).toBe("backend");
+    expect(guessCategory("ml", cats)).toBe("ml");
+    expect(guessCategory("data", cats)).toBe("data");
+    expect(guessCategory("systems", cats)).toBe("systems");
+  });
+  it("falls back to tools, then the first category", () => {
+    expect(guessCategory("general", cats)).toBe("tools");
+    expect(guessCategory("general", [{ id: "language" }])).toBe("language");
+    expect(guessCategory("ml", [])).toBe("tools");
   });
 });

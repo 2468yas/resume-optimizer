@@ -83,6 +83,7 @@ FRONTEND_MODELS = [
     schemas.SamplesResponse, schemas.SampleJob, schemas.HealthResponse, schemas.ChartsReport,
     schemas.CategoryCoverage, schemas.KeywordBar, schemas.SectionBreakdown, schemas.ChartFigure,
     schemas.DiscoveryReport, schemas.DiscoveredSkill, schemas.DiscoveredJobSkill,
+    schemas.CustomSkillsResponse, schemas.CustomSkill, schemas.SkillCategory,
 ]
 
 

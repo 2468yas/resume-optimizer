@@ -76,3 +76,21 @@ export function evidenceText(d: Pick<DiscoveredSkill, "evidence" | "context">): 
   const why = d.evidence.map((e) => EVIDENCE_TEXT[e] ?? e).join(", ");
   return `${why}\n"${d.context}"`;
 }
+
+// best first guess for the "add to skill list" category dropdown: whatever kind of role the
+// posting is for (a tool in an ML posting is probably an ML tool). you can still change it
+const ROLE_CATEGORY: Record<string, string> = {
+  backend: "backend",
+  frontend: "frontend",
+  fullstack: "backend",
+  ml: "ml",
+  data: "data",
+  systems: "systems",
+};
+
+export function guessCategory(roleId: string, categories: { id: string }[]): string {
+  const ids = categories.map((c) => c.id);
+  const guess = ROLE_CATEGORY[roleId];
+  if (guess && ids.includes(guess)) return guess;
+  return ids.includes("tools") ? "tools" : (ids[0] ?? "tools");
+}

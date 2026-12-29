@@ -22,6 +22,7 @@ export interface SkillsReport {
   matched: SkillRow[];
   missing: SkillRow[];
   extra_on_resume: string[];
+  engine: string; // "spacy" (EntityRuler) or "regex" (fallback when spaCy isn't installed)
 }
 
 export interface KeywordRow {
@@ -262,4 +263,22 @@ export interface SamplesResponse {
 export interface HealthResponse {
   status: string;
   version: string;
+}
+
+// your own skill list (backend/app/skills_db.py, saved in custom_skills.json)
+export interface SkillCategory {
+  id: string; // language, backend, ml, systems...
+  label: string; // Languages, Backend, ML / AI, Systems / HPC...
+}
+
+export interface CustomSkill {
+  skill: string;
+  category: string;
+  aliases: string[];
+}
+
+export interface CustomSkillsResponse {
+  categories: SkillCategory[];
+  skills: CustomSkill[];
+  editable: boolean; // false = the server turned edits off
 }

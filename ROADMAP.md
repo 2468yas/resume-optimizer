@@ -13,7 +13,7 @@ One feature at a time, each one tested before it ships. Check marks = done.
 - [x] Web frontend (React + Vite + TypeScript + Tailwind in `frontend/`): upload resume + paste job, call the API, show the report
 - [x] Plotly charts: coverage by skill category, keyword coverage, section-by-section breakdown
 - [x] spaCy EntityRuler NER for skills + discovering unknown skills from noun phrases
-- [ ] Make the spaCy NER the main skill extractor + "add to skill list" for discovered skills (save them to a local taxonomy file, pick a category), and catch lowercase tool names (gdb, perf, dbt-style)
+- [x] Make the spaCy NER the main skill extractor + "add to skill list" for discovered skills (save them to a local taxonomy file, pick a category), and catch lowercase tool names (gdb, perf, dbt-style)
 - [ ] PyTorch bullet classifier (strong vs weak bullets) with a small labeled dataset and training script
 - [ ] Role-specific bullet rewrite suggestions (template engine first, optional LLM hook)
 - [ ] Compare one resume against multiple job postings and rank them

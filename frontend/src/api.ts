@@ -1,5 +1,12 @@
 // Tiny wrapper around fetch() for the FastAPI backend.
-import type { AnalyzeResponse, HealthResponse, RolePresetInfo, SamplesResponse } from "./types";
+import type {
+  AnalyzeResponse,
+  CustomSkill,
+  CustomSkillsResponse,
+  HealthResponse,
+  RolePresetInfo,
+  SamplesResponse,
+} from "./types";
 
 // set VITE_API_URL in frontend/.env to point somewhere else (see .env.example)
 export const API_URL: string = (import.meta.env?.VITE_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
@@ -51,7 +58,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // network error / CORS / server down: fetch throws instead of giving a status
     throw new Error(errorMessage(0, null));
   }
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch(() => null); // DELETE sends back no body (204), that's fine
   if (!res.ok) throw new Error(errorMessage(res.status, body));
   return body as T;
 }
@@ -61,3 +68,14 @@ export const getRoles = () => request<RolePresetInfo[]>("/roles");
 export const getSamples = () => request<SamplesResponse>("/samples");
 export const analyze = (input: AnalyzeInput) =>
   request<AnalyzeResponse>("/analyze", { method: "POST", body: buildAnalyzeForm(input) });
+
+// your own skill list: add a tool the report discovered so it gets scored from now on
+export const getCustomSkills = () => request<CustomSkillsResponse>("/skills/custom");
+export const addCustomSkill = (skill: string, category: string, aliases: string[] = []) =>
+  request<CustomSkill>("/skills/custom", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ skill, category, aliases }),
+  });
+export const removeCustomSkill = (skill: string) =>
+  request<null>(`/skills/custom/${encodeURIComponent(skill)}`, { method: "DELETE" });

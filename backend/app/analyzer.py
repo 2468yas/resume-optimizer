@@ -1,6 +1,7 @@
 """The main gap analysis: resume vs job posting.
 
-Puts together the skill extractor (taxonomy + synonyms) and the TF-IDF
+Puts together the skill extractor (spaCy EntityRuler over the taxonomy + synonyms + any
+skills you added yourself, regex fallback without spaCy) and the TF-IDF
 keyword extractor, and spits out one report dict that the CLI / API / UI use.
 With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
@@ -20,7 +21,7 @@ from .keywords import term_counts, tokenize, top_keywords
 from .ner import discovery_report
 from .roles import role_report
 from .sections import section_report, split_sections
-from .skills import extract_skills
+from .skills import extract_skills, skill_engine
 
 SKILL_WEIGHT = 0.6  # skills matter more than random keywords for ATS-style filters
 KEYWORD_WEIGHT = 0.4
@@ -36,10 +37,10 @@ MAX_DISCOVERED_TIP = 4  # how many unknown tools to name in the one "posting als
 
 def _skill_terms() -> set[str]:
     # every normalized word that's part of a known skill, so keywords don't double count them
-    from .skills_db import SKILLS
+    from .skills_db import all_skills
 
     words = set()
-    for canon, (_, aliases) in SKILLS.items():
+    for canon, (_, aliases) in all_skills().items():
         for term in (canon, *aliases):
             words.update(tokenize(term))
             words.add(" ".join(tokenize(term)))
@@ -147,7 +148,9 @@ def analyze(
             "skills_coverage": None if skill_cov is None else round(skill_cov * 100),
             "keyword_coverage": None if kw_cov is None else round(kw_cov * 100),
         },
-        "skills": {"matched": matched, "missing": missing, "extra_on_resume": extra},
+        "skills": {
+            "matched": matched, "missing": missing, "extra_on_resume": extra, "engine": skill_engine(),
+        },
         "keywords": {"matched": kw_matched, "missing": kw_missing},
         "sections": section_report(sections),
         "semantic": sem,

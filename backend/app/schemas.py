@@ -44,6 +44,7 @@ class SkillsReport(BaseModel):
     matched: list[SkillRow]
     missing: list[SkillRow]
     extra_on_resume: list[str]
+    engine: str  # which extractor found them: "spacy" (EntityRuler) or "regex" (fallback, no spaCy)
 
 
 class KeywordRow(BaseModel):
@@ -307,3 +308,27 @@ class SkillsExtractResponse(BaseModel):
     engine: str
     skills: list[ExtractedSkill]  # most mentioned first
     discovered: list[DiscoveredSkill]  # skill-looking things we don't know yet
+
+
+class SkillCategory(BaseModel):
+    id: str  # what skills_db.py calls it: language, backend, ml, systems...
+    label: str  # what the charts call it: Languages, Backend, ML / AI, Systems / HPC...
+
+
+class CustomSkill(BaseModel):
+    # a skill you added yourself (saved in custom_skills.json, not in skills_db.py)
+    skill: str
+    category: str
+    aliases: list[str]
+
+
+class CustomSkillsResponse(BaseModel):
+    categories: list[SkillCategory]  # what you can pick when adding one
+    skills: list[CustomSkill]  # the ones you added, A-Z
+    editable: bool  # False when the server turned edits off (RESUME_OPTIMIZER_SKILL_EDITS=off)
+
+
+class AddSkillRequest(BaseModel):
+    skill: str = Field(..., min_length=1, max_length=40, description="the name to add, e.g. Temporal or gdb")
+    category: str = Field(..., description="one of the categories from GET /skills/custom")
+    aliases: list[str] = Field(default_factory=list, description="other ways people write it")

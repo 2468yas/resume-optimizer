@@ -12,6 +12,7 @@ Endpoints:
     GET  /roles          -> the role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC)
     POST /roles/detect   -> just guess the role of a job posting
     POST /bullets        -> just grade the resume bullets (no job posting needed)
+    POST /bullets/classify -> PyTorch classifier: P(strong) for every bullet, weakest first
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
     GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
     POST /skills/extract -> spaCy NER on any text: known skills + skill-looking things we don't know yet
@@ -38,6 +39,7 @@ from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .charts import CATEGORY_LABELS
+from .classifier import classifier_report
 from .ner import skills_extract
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
@@ -49,6 +51,8 @@ from .schemas import (
     AtsReport,
     BulletsReport,
     BulletsRequest,
+    ClassifyReport,
+    ClassifyRequest,
     CustomSkill,
     CustomSkillsResponse,
     DetectRoleRequest,
@@ -68,7 +72,7 @@ from .skills_db import (
     remove_custom_skill,
 )
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -184,6 +188,24 @@ def bullets(body: BulletsRequest) -> dict:
         options = ", ".join([GENERAL.id, *PRESETS])
         raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
     return bullet_report(_check_text("resume_text", body.resume_text), role=role)
+
+
+@app.post("/bullets/classify", response_model=ClassifyReport)
+def bullets_classify(body: ClassifyRequest) -> dict:
+    # the learned second opinion on the bullets. first call trains (or loads) the model, ~1-2 s
+    if body.bullets is not None:
+        bullets = [b for b in body.bullets if b.strip()]
+        if not bullets:
+            raise HTTPException(status_code=422, detail="bullets is empty")
+        for b in bullets:
+            _check_text("bullet", b)
+        args = {"bullets": bullets}
+    else:
+        args = {"resume_text": _check_text("resume_text", body.resume_text)}
+    try:
+        return classifier_report(**args)
+    except ImportError as e:  # torch isn't installed
+        raise HTTPException(status_code=503, detail=str(e)) from e
 
 
 @app.post("/ats", response_model=AtsReport)

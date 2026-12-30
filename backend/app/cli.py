@@ -8,6 +8,7 @@
     python -m backend.app.cli resume.pdf --bullets          # just grade the bullets, no job needed
     python -m backend.app.cli resume.pdf --bullets --role ml
     python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
+    python -m backend.app.cli resume.pdf --classify         # PyTorch strong / weak verdict per bullet
     python -m backend.app.cli resume.pdf job.txt --charts charts.html   # + Plotly charts as a web page
     python -m backend.app.cli job.txt --skills              # spaCy NER: known + unknown skills in one file
     python -m backend.app.cli --add-skill Temporal --category backend   # add a discovered tool to your list
@@ -27,6 +28,7 @@ from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .charts import charts_html
+from .classifier import classifier_report
 from .ner import skills_extract
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
@@ -153,6 +155,21 @@ def print_bullets(b: dict, worst: int | None = None) -> None:
             print(f"        - {issue['message']}")
 
 
+def print_classified(r: dict) -> None:
+    """--classify mode: the PyTorch classifier's verdict on every bullet, weakest first."""
+    m = r["model"]
+    print(f"\nbullet classifier ({m['source']}, learned from {m['examples']} labeled bullets)")
+    if not r["total"]:
+        print("  no bullets found under Experience / Projects")
+        return
+    print(f"  {r['strong']} strong, {r['weak']} weak, {r['disagreements']} where it disagrees with the rules")
+    for b in r["bullets"]:
+        text = b["text"] if len(b["text"]) <= 72 else b["text"][:69] + "..."
+        # the rules' score next to it, with a ! when the two disagree
+        flag = "" if b["agrees_with_rules"] else "  ! rules say " + str(b["rule_score"])
+        print(f"  {b['label']:<6} {round(b['strong_prob'] * 100):>3}%  {text}{flag}")
+
+
 ATS_MARK = {"pass": "ok", "warn": "!!", "fail": "XX", "skip": "--"}
 
 
@@ -214,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="only grade the resume bullets (no job file needed); --role picks the metric ideas")
     ap.add_argument("--ats", action="store_true",
                     help="only run the ATS format checks (no job file needed)")
+    ap.add_argument("--classify", action="store_true",
+                    help="only run the PyTorch strong / weak bullet classifier on the resume (needs torch)")
     ap.add_argument("--skills", action="store_true",
                     help="only run the spaCy skill NER on the first file: known skills + unknown ones")
     ap.add_argument("--charts", metavar="FILE.html",
@@ -249,6 +268,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  * {tip}")
             print()
         return 0
+    if args.classify:
+        if not args.resume:
+            ap.error("need a resume file")
+        try:
+            report = classifier_report(extract_text(Path(args.resume)))
+        except ImportError as e:  # no torch
+            print(f"couldn't run the classifier: {e}", file=sys.stderr)
+            return 1
+        if args.json:
+            json.dump(report, sys.stdout, indent=2)
+            print()
+        else:
+            print_classified(report)
+            print()
+        return 0
     if args.skills:
         if not args.resume:
             ap.error("need a file (a resume or a job posting)")
@@ -271,7 +305,8 @@ def main(argv: list[str] | None = None) -> int:
             print()
         return 0
     if not args.resume or not args.job:
-        ap.error("need a resume file and a job file (or --list-roles / --bullets / --ats / --skills)")
+        ap.error("need a resume file and a job file "
+                 "(or --list-roles / --bullets / --ats / --classify / --skills)")
 
     resume_text = extract_text(Path(args.resume))
     job_text = extract_text(Path(args.job))

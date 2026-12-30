@@ -15,6 +15,7 @@ An NLP tool that compares your resume against a job posting and tells you exactl
 - **Semantic scoring** (opt-in with `--semantic` / `semantic=true`): sentence embeddings match each job requirement to the resume bullet that means the closest thing, so "built payment APIs" still counts for "experience with backend services" even with zero shared keywords. Requirements nothing on your resume covers show up as weak spots (and as suggestions), and the overall score becomes 70% keyword-based + 30% semantic. The model loads lazily on first use and is cached after, and if it can't load (offline, no torch) you still get the normal report plus a note saying why
 - **Role presets**: figures out what kind of SWE role a posting is for (backend, frontend, full-stack, ML/AI, data, or systems/HPC) with a confidence %, and lists skills that role usually expects that neither the posting nor your resume mention (postings leave stuff out, the next one probably won't). Auto-detected by default, or force one with `--role ml` / `role=ml`. Falls back to "General SWE" basics when a posting is too vague to tell. Doesn't change the score, it's extra context
 - **Bullet quality checker**: grades every bullet under Experience / Projects / Leadership (0-100) the way a recruiter skims them: does it open with a strong action verb (`Built`, `Fine-tuned`, `Parallelized`) or a weak one (`Helped`, `Worked on`, `Responsible for`), does it have a number in it, any vague filler (`various`, `etc`, `familiar with`, `utilized`), is it too short or too long, is the tense right (past roles in past tense, no mixing inside a role, current roles can be present tense), any `I` / `my` / `we`, and are you starting 3+ bullets with the same verb. The "add a number" tip is role-aware (p99 latency for backend, F1 for ML, GFLOPS / speedup for HPC...). Handles PDF line wraps and resumes whose bullet symbols got lost. Shows up in every report, or run it alone with `--bullets` / `POST /bullets` (no job posting needed). Doesn't change the match score
+- **PyTorch bullet classifier**: a second opinion on every bullet, learned instead of hand-written. A tiny net (hashed words + word pairs + a few hints from the rule checker -> `EmbeddingBag` -> 2-layer MLP -> P(strong)) trained on `eval/samples/bullets_labeled.csv`: 268 fake bullets hand-labeled strong / weak, about 40 for each role type (backend, frontend, full-stack, ML/AI, data, systems/HPC) plus general ones (clubs, tutoring, hackathons). The point is the bullets the rules can't catch: `Built 4 microservices in Go and deployed them to Kubernetes` opens with a strong verb and has a number, so the rule checker gives it 100, but it never says what changed, and the classifier calls it weak. On 5-fold cross-validation (every bullet predicted by a model that never saw it) it gets **93.7% accuracy vs 82.8% for the rules**, and it flags the bullets where the two disagree. It trains in about a second on a CPU: `python -m backend.app.train_classifier` prints the cross-validation numbers (overall, per role, the rules' numbers next to it, every mistake) and saves the model to `models/bullet_classifier.pt` (gitignored); without a saved model it just trains one the first time it's needed. Add your own labeled bullets with `--data eval/private/my_bullets.csv`. Run it with `--classify` / `POST /bullets/classify`. torch loads lazily, so nothing else gets slower, and without torch you get a clear "pip install torch" error instead of a crash. Doesn't change any score (yet)
 - **ATS format checks**: the stuff that gets a resume tossed before a human sees it. Contact info (email, phone, LinkedIn / GitHub / portfolio), cute section headers an ATS won't recognize (`WHERE I'VE WORKED` -> rename to `Experience`, `My Toolbox:` -> `Skills`), page count, and icons / emoji that come out as garbage. Upload the actual PDF or DOCX and it also looks at the layout: multi-column / sidebar templates (it finds the empty vertical strip between columns, and doesn't get fooled by right-aligned dates), tables, Word text boxes, contact info hidden in the Word page header, images, and scanned PDFs with no selectable text. Each check is pass / warn / fail with a fix, rolled up into a 0-100 ATS score. Shows up in every report (hard fails go to the top of the suggestions), or run it alone with `--ats` / `POST /ats`. Doesn't change the match score
 - **Charts** (Plotly): three charts in every report. *Skill coverage by category* stacks what the posting asks for per kind of skill (Languages, Backend, Frontend, ML / AI, Data, Systems / HPC, DevOps...) into green = on your resume vs red = missing, weighted by how often the posting mentions each skill, so you see at a glance that e.g. an ML posting is 80% ML skills and you show none of them. *Keyword coverage* is the posting's top 15 non-skill keywords by importance, green if you have them. *Section by section* shows how many of the posting's skills / keywords each resume section mentions (hover for word count, bullet count and average bullet score), which catches skills that only sit in your Skills list and never show up in a bullet. The backend builds plain Plotly JSON, the web app draws it with plotly.js (lazy-loaded, so the page doesn't get slower), and the CLI can save all three as a standalone web page with `--charts charts.html`. The plain terminal report also gets a text version of the category chart. Doesn't change the score
 - **Skill NER with spaCy + discovering skills we don't know yet**: every skill and alias in the taxonomy is also loaded into a spaCy `EntityRuler`, so spaCy tags them as `SKILL` entities (it agrees with the regex extractor on every sample, a test checks that). On top of that it looks for tools the taxonomy has never heard of, like `Temporal`, `DuckDB`, `vLLM` or `eBPF`, using three clues: sitting in a list next to known skills (`Go, Temporal, and Redis`), coming right after a cue like "experience with" / "using" / "such as", or just looking like a tool name (`ClickHouse`, `tRPC`, `Socket.IO`, `YOLOv8`). It also catches lowercase tool names like `gdb`, `perf`, `jq`, `pnpm`, `wandb` or `k6`, which look a lot like normal English words, so those only count as a whole list item or right after a cue ("debugging tools like gdb and perf"), and only if the word itself looks like a tool (no vowels or a digit, or short with no English ending, and not on a list of common words like "build", "metrics", "context"). Names, cities, schools, companies, job titles, dates and bullet-starting verbs are filtered out. Every report gets a `discovered` block: the posting's unknown tools (with a check for whether your resume has them, plus why each one looks like a skill) and the ones only your resume has, and the missing ones show up as a suggestion. Works with plain `spacy.blank("en")`; if you also install spaCy's small English model (`python -m spacy download en_core_web_sm`) it adds real noun chunks + filters out dates and numbers. Run it alone on any file with `--skills` / `POST /skills/extract`. Doesn't change the score (it's a smart guess, not a fact)... until you add it:
@@ -45,6 +46,15 @@ python -m backend.app.cli --list-roles
 # just grade the bullets, no job posting needed (--role only changes the metric ideas)
 python -m backend.app.cli eval/samples/weak_bullets_resume.txt --bullets
 python -m backend.app.cli my_resume.pdf --bullets --role ml --json
+
+# PyTorch strong / weak verdict on every bullet, weakest first (flags where it disagrees with the rules)
+python -m backend.app.cli eval/samples/weak_bullets_resume.txt --classify
+python -m backend.app.cli my_resume.pdf --classify --json
+
+# retrain the classifier: cross-validation numbers vs the rule checker, then saves models/bullet_classifier.pt
+python -m backend.app.train_classifier
+python -m backend.app.train_classifier --folds 10 --no-save                 # just the numbers
+python -m backend.app.train_classifier --data eval/samples/bullets_labeled.csv --data eval/private/my_bullets.csv
 
 # just the ATS format checks, no job posting needed (use the real PDF/DOCX to get the layout checks)
 python -m backend.app.cli eval/samples/two_column_resume.pdf --ats
@@ -95,6 +105,7 @@ uvicorn backend.app.main:app --reload
 | `GET` | `/roles` | nothing, returns the six role presets (id, label, description, skills, sample posting) |
 | `POST` | `/roles/detect` | JSON: `{"job_text": ...}`, returns the best-guess role, confidence and every role's share |
 | `POST` | `/bullets` | JSON: `{"resume_text": ..., "role": "general"}`, returns just the bullet quality report |
+| `POST` | `/bullets/classify` | JSON: `{"resume_text": ...}` or `{"bullets": ["...", "..."]}` (up to 200), returns the PyTorch classifier's verdict on every bullet, weakest first. `503` if torch isn't installed |
 | `POST` | `/ats` | multipart form: `resume` file (or `resume_text`), returns just the ATS format report |
 | `POST` | `/skills/extract` | JSON: `{"text": ...}` (any resume / posting / bullet), returns `engine`, the known `skills` spaCy tagged (`skill`, `category`, `count`, `variants`) and `discovered` (skill-looking things not in the taxonomy) |
 | `GET` | `/skills/custom` | nothing, returns `categories` (`id` + `label`, what you can file a skill under), `skills` (the ones you added: `skill`, `category`, `aliases`) and `editable` |
@@ -107,6 +118,15 @@ uvicorn backend.app.main:app --reload
 The `skills` block also has `engine`: `spacy` (the EntityRuler, normally) or `regex` (spaCy isn't installed).
 
 Every report also has a `bullets` block: `score` (average, 0-100), `total`, `strong_starts`, `with_metrics`, `tense` (`past` / `present` / `mixed`), `metric_ideas`, `overused_verbs`, `tips` (biggest problem first), and `bullets`: each one with its `text`, `section`, `entry` (the job / project it's under), `score`, `verb_strength` (`strong` / `ok` / `weak` / `none`), `tense`, `has_metric`, `words`, and `issues` (`code` + `message`). Issue codes: `weak_phrase`, `weak_verb`, `no_verb`, `no_metric`, `too_short`, `too_long`, `tense`, `pronoun`. On `/bullets`, `role` is `general` (default) or one of the six role ids; `auto` is treated as `general` since there's no posting to detect from.
+
+`/bullets/classify` returns `total`, `strong`, `weak`, `disagreements` (bullets where the classifier and the rule checker disagree), `model` (`source` = `saved model` or `trained on the fly`, and how many labeled `examples` it learned from) and `bullets`, weakest first: `text`, `section` + `entry` (`null` when you sent loose bullets), `label` (`strong` / `weak`), `strong_prob` (0-1), `confidence` (`sure` / `leaning` / `unsure`), `rule_score` (what `bullets.py` gives it) and `agrees_with_rules`. The first call trains or loads the model (a second or two), after that it's cached. Set `RESUME_OPTIMIZER_BULLET_MODEL` to load a model from somewhere other than `models/bullet_classifier.pt`.
+
+```bash
+curl -s http://localhost:8000/bullets/classify -H 'Content-Type: application/json' \
+     -d '{"bullets": ["Built 4 microservices in Go and deployed them to Kubernetes",
+                      "Cut p99 latency from 480 ms to 95 ms by batching database reads"]}'
+# -> the first one is weak (rules give it 100, agrees_with_rules: false), the second one strong
+```
 
 Every report also has an `ats` block: `score` (0-100, pass = 1, warn = 0.5, fail = 0, skipped checks don't count, capped at 20 for a scanned PDF), `file_type` (`pdf` / `docx` / `text`), `pages` + `pages_estimated` (from the file when it says, otherwise guessed from the word count), `contact` (`email`, `phone`, `linkedin`, `github`, `website`, `location`, each `null` if missing), `unusual_headers` (`header` + the standard `suggestion`), `layout` (what was found in the file: `multi_column`, `column_pages`, `tables`, `text_boxes`, `images`, `scanned`, `header_footer_contact`; `null` for pasted text), `checks` (each with `id`, `label`, `status` = `pass` / `warn` / `fail` / `skip`, and `message`) and `tips` (fails first). Check ids: `email`, `phone`, `links`, `headers`, `pages`, `columns`, `tables`, `readable`, `characters`, plus `header_footer` and `images` when they apply. The layout checks (`columns`, `tables`, `readable`) come back as `skip` when the resume was pasted as text.
 
@@ -194,6 +214,9 @@ backend/app/
   matcher.py     embedding-based requirement <-> bullet matching (lazy model load)
   roles.py       role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC) + role detection
   bullets.py     bullet quality checker (action verbs, metrics, weak phrases, length, tense, pronouns)
+  classifier.py  PyTorch strong / weak bullet classifier (hashed tokens -> EmbeddingBag -> MLP), lazy torch,
+                 trains on the fly if there's no saved model, cross-validation + comparison with the rules
+  train_classifier.py  training script: k-fold numbers vs the rules, then saves models/bullet_classifier.pt
   ats.py         ATS format checks (contact info, section headers, pages, columns, tables, text boxes, icons)
   charts.py      chart data + Plotly figure JSON (skill categories, keywords, sections) + HTML export
   samples.py     fake demo resume + sample postings for GET /samples
@@ -212,7 +235,10 @@ frontend/        React + Vite + TypeScript + Tailwind web app
 experiments/     side experiments (TF-IDF vs embeddings)
 eval/samples/    fake resumes + job posting for demos/tests (weak_bullets_resume.txt = every bullet mistake,
                  ats_problems_resume.txt = every ATS format mistake, two_column_resume.pdf = sidebar template)
+eval/samples/bullets_labeled.csv   268 fake bullets labeled strong / weak (label,role,text), ~40 per role
+                 type, including weak ones the rules miss ("Built 4 microservices..." = strong verb + number, no result)
 eval/make_sample_pdfs.py   rebuilds the sample PDF (fpdf2)
+models/          your trained bullet classifier (gitignored, made by train_classifier.py)
 eval/samples/jobs/  fake postings for each role: backend, frontend, fullstack, ml, data, systems (each one also
                     names 3 tools that aren't in the taxonomy + 1-2 lowercase ones like gdb / jq / pnpm,
                     test_ner.py checks discovery finds exactly those)
@@ -223,10 +249,12 @@ tests/           pytest suite (conftest.py has a fake embedding model so tests n
                  checks the spaCy ruler against the regex extractor and fakes a parsed doc for the
                  noun-chunk path; test_custom_skills.py adds a discovered tool for every role and checks
                  it gets scored, plus the API / CLI for the skill list. every test gets its own empty
-                 custom_skills.json in a temp folder)
+                 custom_skills.json in a temp folder; test_classifier.py trains the real (tiny) net, checks
+                 it on unseen bullets for every role + that it beats the rules in cross-validation, and
+                 fakes it for the API / CLI tests. the torch tests skip themselves if torch isn't installed)
 ```
 
-Put your own real resume in `eval/private/` (it's gitignored). Same for `custom_skills.json`, your added skills stay on your machine.
+Put your own real resume in `eval/private/` (it's gitignored), and your own labeled bullets too if you want to train the classifier on them. Same for `custom_skills.json` and `models/`, your added skills and trained models stay on your machine.
 
 ## Tests + lint
 

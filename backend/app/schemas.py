@@ -134,6 +134,39 @@ class BulletsRequest(BaseModel):
                       "fullstack, ml, data, systems")
 
 
+# ---------- PyTorch bullet classifier (classifier.py) ----------
+
+class ClassifyRequest(BaseModel):
+    # send a whole resume (bullets get pulled out of Experience / Projects) OR a list of bullets
+    resume_text: str | None = Field(None, description="plain text of the resume")
+    bullets: list[str] | None = Field(None, max_length=200, description="or just the bullets, one per item")
+
+
+class ClassifiedBullet(BaseModel):
+    text: str
+    section: str | None  # experience / projects / leadership, None when you sent loose bullets
+    entry: str | None  # the job or project line it sits under
+    label: str  # strong / weak
+    strong_prob: float  # 0-1, what the net thinks the odds are that it's a strong bullet
+    confidence: str  # sure / leaning / unsure
+    rule_score: int  # what the rule-based checker (bullets.py) gives it, 0-100
+    agrees_with_rules: bool  # False = the net and the rules disagree, worth a second look
+
+
+class ClassifierModelInfo(BaseModel):
+    source: str  # "saved model" (models/bullet_classifier.pt) or "trained on the fly" (no saved model)
+    examples: int  # how many labeled bullets it learned from
+
+
+class ClassifyReport(BaseModel):
+    total: int
+    strong: int
+    weak: int
+    disagreements: int  # bullets where the net and the rules disagree
+    model: ClassifierModelInfo
+    bullets: list[ClassifiedBullet]  # weakest first
+
+
 class ContactInfo(BaseModel):
     # each one is None when it wasn't found
     email: str | None

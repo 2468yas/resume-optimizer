@@ -224,3 +224,6 @@ frontend/.env
 
 # your own skill list (added from the web app / cli --add-skill)
 custom_skills.json
+
+# trained bullet classifier (python -m backend.app.train_classifier)
+models/

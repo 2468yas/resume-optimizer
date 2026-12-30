@@ -8,6 +8,8 @@ python-multipart
 # nlp / scoring
 scikit-learn
 sentence-transformers
+torch  # the bullet classifier (classifier.py). sentence-transformers pulls it in anyway,
+       # listed on its own since we import it directly
 spacy  # skill NER (EntityRuler) + discovering unknown skills. works with just spacy.blank("en"),
        # `python -m spacy download en_core_web_sm` (optional, ~12 MB) adds real noun chunks
 # charts

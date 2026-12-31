@@ -7,6 +7,7 @@
     python -m backend.app.cli --list-roles
     python -m backend.app.cli resume.pdf --bullets          # just grade the bullets, no job needed
     python -m backend.app.cli resume.pdf --bullets --role ml
+    python -m backend.app.cli resume.pdf --bullets --no-classify   # rules only, skip the PyTorch classifier
     python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
     python -m backend.app.cli resume.pdf --classify         # PyTorch strong / weak verdict per bullet
     python -m backend.app.cli resume.pdf job.txt --charts charts.html   # + Plotly charts as a web page
@@ -28,7 +29,7 @@ from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .charts import charts_html
-from .classifier import classifier_report
+from .classifier import add_classifier, classifier_report
 from .ner import skills_extract
 from .parsing import extract_text
 from .roles import ROLE_IDS, list_presets
@@ -145,12 +146,25 @@ def print_bullets(b: dict, worst: int | None = None) -> None:
         return
     print(f"  {b['total']} bullets, {b['strong_starts']} start with a strong verb, "
           f"{b['with_metrics']} have a number, tense: {b['tense'] or 'n/a'}")
-    shown = [x for x in b["bullets"] if x["issues"]]
+    clf = b.get("classifier")
+    if clf and clf["error"]:
+        print(f"  classifier skipped, scores are rules only: {clf['error']}")
+    elif clf and clf["model"]:
+        pct = round(clf["weight"] * 100)
+        print(f"  classifier: {clf['strong']} strong, {clf['weak']} weak, {clf['disagreements']} where it "
+              f"disagrees with the rules (scores = {100 - pct}% rules + {pct}% classifier)")
+    # bullets with issues, plus the ones the classifier flags even though the rules found nothing
+    shown = [x for x in b["bullets"]
+             if x["issues"] or (x.get("classifier") and not x["classifier"]["agrees_with_rules"])]
     if worst is not None:
         shown = sorted(shown, key=lambda x: x["score"])[:worst]
     for x in shown:
         text = x["text"] if len(x["text"]) <= 80 else x["text"][:77] + "..."
         print(f"  [{x['score']:>3}] {text}")
+        v = x.get("classifier")
+        if v:
+            flag = f"  ! rules say {x['rule_score']}" if not v["agrees_with_rules"] else ""
+            print(f"        {v['label']} ({round(v['strong_prob'] * 100)}% strong, {v['confidence']}){flag}")
         for issue in x["issues"]:
             print(f"        - {issue['message']}")
 
@@ -233,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="only run the ATS format checks (no job file needed)")
     ap.add_argument("--classify", action="store_true",
                     help="only run the PyTorch strong / weak bullet classifier on the resume (needs torch)")
+    ap.add_argument("--no-classify", action="store_true",
+                    help="skip the bullet classifier in the report / --bullets (bullet scores = rules only)")
     ap.add_argument("--skills", action="store_true",
                     help="only run the spaCy skill NER on the first file: known skills + unknown ones")
     ap.add_argument("--charts", metavar="FILE.html",
@@ -258,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("need a resume file")
         role = "general" if args.role == "auto" else args.role  # nothing to detect a role from
         report = bullet_report(extract_text(Path(args.resume)), role=role)
+        if not args.no_classify:
+            report = add_classifier(report)  # never fails, no torch = rules only + a note
         if args.json:
             json.dump(report, sys.stdout, indent=2)
             print()
@@ -311,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     resume_text = extract_text(Path(args.resume))
     job_text = extract_text(Path(args.job))
     report = analyze(resume_text, job_text, top_k=args.top, semantic=args.semantic, role=args.role,
-                     layout=inspect_file(Path(args.resume)))
+                     layout=inspect_file(Path(args.resume)), classify=not args.no_classify)
 
     if args.json:
         json.dump(report, sys.stdout, indent=2)

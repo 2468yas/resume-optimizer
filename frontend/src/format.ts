@@ -1,5 +1,5 @@
 // Small display helpers, kept out of the components so they're easy to unit test.
-import type { CheckStatus, DiscoveredSkill, Evidence } from "./types";
+import type { BulletCheck, BulletsReport, CheckStatus, DiscoveredSkill, Evidence } from "./types";
 
 export const RESUME_EXTENSIONS = [".pdf", ".docx", ".txt"]; // same as backend/app/parsing.py SUPPORTED
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // same 5 MB limit as the API
@@ -93,4 +93,46 @@ export function guessCategory(roleId: string, categories: { id: string }[]): str
   const guess = ROLE_CATEGORY[roleId];
   if (guess && ids.includes(guess)) return guess;
   return ids.includes("tools") ? "tools" : (ids[0] ?? "tools");
+}
+
+// ---------- the bullet classifier (backend/app/classifier.py) ----------
+
+export interface Badge {
+  text: string;
+  tone: Tone;
+  title: string; // hover text
+}
+
+// the strong / weak badge on each bullet, null when the classifier didn't run
+export function verdictBadge(bullet: Pick<BulletCheck, "classifier">): Badge | null {
+  const v = bullet.classifier;
+  if (!v) return null;
+  const pct = Math.round(v.strong_prob * 100);
+  // "unsure" gets the middle color whichever way it leans, it's basically a coin flip
+  const tone: Tone = v.confidence === "unsure" ? "ok" : v.label === "strong" ? "good" : "bad";
+  return {
+    text: `${v.label} ${pct}%`,
+    tone,
+    title: `classifier: ${pct}% chance this is a strong bullet (${v.confidence})`,
+  };
+}
+
+// the "rules disagree" flag: says which side thinks what, null when they agree (or no classifier)
+export function disagreement(bullet: Pick<BulletCheck, "classifier" | "rule_score">): string | null {
+  const v = bullet.classifier;
+  if (!v || v.agrees_with_rules) return null;
+  return v.label === "weak"
+    ? `the rules give it ${bullet.rule_score}, but it reads weak to the classifier - usually there's no result. What changed because of it?`
+    : `the rules only give it ${bullet.rule_score}, but the classifier thinks it's a strong bullet - the rule issues may be minor`;
+}
+
+// hint under the "Bullet quality" score tile
+export function bulletScoreHint(b: Pick<BulletsReport, "classifier">): string {
+  const c = b.classifier;
+  if (c?.model) {
+    const pct = Math.round(c.weight * 100);
+    return `${100 - pct}% rules + ${pct}% classifier, doesn't change the match score`;
+  }
+  if (c?.error) return "rules only (classifier unavailable), doesn't change the match score";
+  return "doesn't change the match score";
 }

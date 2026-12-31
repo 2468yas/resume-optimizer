@@ -6,7 +6,8 @@ keyword extractor, and spits out one report dict that the CLI / API / UI use.
 With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
 is (roles.py) and lists skills that role usually expects, grades how well
-each resume bullet is written (bullets.py), checks the format for stuff that
+each resume bullet is written (bullets.py rules + the PyTorch classifier in
+classifier.py, blended into one score per bullet), checks the format for stuff that
 trips up ATS parsers (ats.py), builds the Plotly chart data (charts.py), and
 uses spaCy (ner.py) to spot tools the posting asks for that our skill list doesn't know yet.
 """
@@ -17,6 +18,7 @@ from . import matcher
 from .ats import ats_report
 from .bullets import bullet_report
 from .charts import chart_report
+from .classifier import add_classifier
 from .keywords import term_counts, tokenize, top_keywords
 from .ner import discovery_report
 from .roles import role_report
@@ -68,10 +70,11 @@ def _semantic(resume_text: str, job_text: str, model=None) -> dict:
 
 def analyze(
     resume_text: str, job_text: str, top_k: int = 25, semantic: bool = False, model=None,
-    role: str = "auto", layout: dict | None = None,
+    role: str = "auto", layout: dict | None = None, classify: bool = True,
 ) -> dict:
     """layout = what ats.inspect_file() found in the resume file (columns, tables, pages...).
-    None when the resume was pasted as text, then the file-only ATS checks get skipped."""
+    None when the resume was pasted as text, then the file-only ATS checks get skipped.
+    classify=False skips the PyTorch bullet classifier (bullet scores are rules-only then)."""
     resume_skills = extract_skills(resume_text)
     job_skills = extract_skills(job_text)
 
@@ -132,6 +135,10 @@ def analyze(
     role_info = role_report(job_text, resume_text, role=role)
     # bullet writing quality. the role only picks which metric ideas to suggest. doesn't touch the score
     bullets = bullet_report(resume_text, role=role_info["id"])
+    if classify:
+        # second opinion from the PyTorch net: strong / weak badge per bullet, blended into its score.
+        # first call trains (or loads) the model, ~1 s. never breaks the report if torch is missing
+        bullets = add_classifier(bullets)
     # ATS format checks (contact info, headers, columns, tables, pages). doesn't touch the score either
     ats = ats_report(resume_text, layout)
     # chart data + plotly figures (coverage by skill category, keywords, section by section)

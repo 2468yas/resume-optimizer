@@ -11,7 +11,7 @@ Endpoints:
     POST /analyze/text   -> JSON body: resume_text + job_text (handy for scripts / tests)
     GET  /roles          -> the role presets (backend, frontend, full-stack, ML/AI, data, systems/HPC)
     POST /roles/detect   -> just guess the role of a job posting
-    POST /bullets        -> just grade the resume bullets (no job posting needed)
+    POST /bullets        -> just grade the resume bullets (no job posting needed, classifier blended in)
     POST /bullets/classify -> PyTorch classifier: P(strong) for every bullet, weakest first
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
     GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
@@ -22,7 +22,9 @@ Endpoints:
 
 Both analyze endpoints take semantic=true to also run the embedding matcher.
 The model loads on the first semantic request (a few seconds) and is reused after.
-They also take role=... to force a role preset (default "auto" = detect it).
+They also take role=... to force a role preset (default "auto" = detect it),
+and classify=false to skip the PyTorch bullet classifier (on by default: every
+bullet gets a strong / weak verdict and its score is 60% rules + 40% classifier).
 When a PDF/DOCX is uploaded, the ATS checks also look at the file's layout
 (columns, tables, page count); pasted text only gets the text-based checks.
 """
@@ -39,7 +41,7 @@ from .analyzer import analyze
 from .ats import ats_report, inspect_file
 from .bullets import bullet_report
 from .charts import CATEGORY_LABELS
-from .classifier import classifier_report
+from .classifier import add_classifier, classifier_report
 from .ner import skills_extract
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
@@ -72,7 +74,7 @@ from .skills_db import (
     remove_custom_skill,
 )
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -155,11 +157,12 @@ async def analyze_upload(
     top_k: Annotated[int, Form(ge=1, le=100)] = 25,
     semantic: Annotated[bool, Form(description="also run the embedding matcher (slower)")] = False,
     role: Annotated[str, Form(description="role preset, or auto to detect it")] = "auto",
+    classify: Annotated[bool, Form(description="run the PyTorch bullet classifier")] = True,
 ) -> dict:
     role = _check_role(role)  # before reading the file, no point parsing a PDF for a bad request
     text, layout = await _resume_from_form(resume, resume_text)
     job = _check_text("job_text", job_text)
-    return analyze(text, job, top_k=top_k, semantic=semantic, role=role, layout=layout)
+    return analyze(text, job, top_k=top_k, semantic=semantic, role=role, layout=layout, classify=classify)
 
 
 @app.post("/analyze/text", response_model=AnalyzeResponse)
@@ -167,7 +170,7 @@ def analyze_text(body: AnalyzeTextRequest) -> dict:
     role = _check_role(body.role)
     resume = _check_text("resume_text", body.resume_text)
     job = _check_text("job_text", body.job_text)
-    return analyze(resume, job, top_k=body.top_k, semantic=body.semantic, role=role)
+    return analyze(resume, job, top_k=body.top_k, semantic=body.semantic, role=role, classify=body.classify)
 
 
 @app.get("/roles", response_model=list[RolePresetInfo])
@@ -187,7 +190,9 @@ def bullets(body: BulletsRequest) -> dict:
     if role != GENERAL.id and role not in PRESETS:
         options = ", ".join([GENERAL.id, *PRESETS])
         raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
-    return bullet_report(_check_text("resume_text", body.resume_text), role=role)
+    report = bullet_report(_check_text("resume_text", body.resume_text), role=role)
+    # no torch -> add_classifier leaves the scores rules-only + says why, so no 503 needed here
+    return add_classifier(report) if body.classify else report
 
 
 @app.post("/bullets/classify", response_model=ClassifyReport)

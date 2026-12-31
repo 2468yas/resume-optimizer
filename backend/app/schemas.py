@@ -21,6 +21,7 @@ class AnalyzeTextRequest(BaseModel):
         description="role preset: auto (detect it from the posting), backend, frontend, fullstack, "
         "ml, data, systems",
     )
+    classify: bool = Field(True, description="run the PyTorch bullet classifier on every bullet")
 
 
 class Scores(BaseModel):
@@ -99,16 +100,31 @@ class BulletIssue(BaseModel):
     message: str  # human-readable, says what to do about it
 
 
+class ClassifierModelInfo(BaseModel):
+    source: str  # "saved model" (models/bullet_classifier.pt) or "trained on the fly" (no saved model)
+    examples: int  # how many labeled bullets it learned from
+
+
+class BulletVerdict(BaseModel):
+    # what the PyTorch classifier (classifier.py) thinks of one bullet in the full report
+    label: str  # strong / weak
+    strong_prob: float  # 0-1
+    confidence: str  # sure / leaning / unsure
+    agrees_with_rules: bool  # False = the net and the rule checks disagree, worth a second look
+
+
 class BulletCheck(BaseModel):
     text: str
     section: str  # experience / projects / leadership
     entry: str  # the job or project line it sits under
-    score: int  # 0-100
+    score: int  # 0-100, rules blended with the classifier when it ran (60/40), else = rule_score
+    rule_score: int  # 0-100 from the rule checks alone
     verb_strength: str  # strong / ok / weak / none
     tense: str | None  # past / present, None if the first word doesn't tell us
     has_metric: bool
     words: int
     issues: list[BulletIssue]
+    classifier: BulletVerdict | None = None  # None when the classifier didn't run
 
 
 class OverusedVerb(BaseModel):
@@ -116,8 +132,18 @@ class OverusedVerb(BaseModel):
     count: int
 
 
+class BulletClassifierSummary(BaseModel):
+    strong: int
+    weak: int
+    disagreements: int  # bullets where the net and the rules disagree
+    weight: float  # how much of each bullet's score comes from the classifier (0.4)
+    model: ClassifierModelInfo | None  # None if it didn't run (no bullets, or an error)
+    error: str | None = None  # set when it couldn't run (e.g. torch missing), scores are rules-only then
+
+
 class BulletsReport(BaseModel):
     score: int | None  # average bullet score, None if no bullets were found
+    rule_score: int | None  # same average but rules only
     total: int
     strong_starts: int  # bullets that open with a strong action verb
     with_metrics: int  # bullets with at least one number
@@ -126,12 +152,14 @@ class BulletsReport(BaseModel):
     overused_verbs: list[OverusedVerb]
     bullets: list[BulletCheck]  # in resume order
     tips: list[str]  # resume-wide, biggest problem first
+    classifier: BulletClassifierSummary | None = None  # None when the classifier wasn't asked for
 
 
 class BulletsRequest(BaseModel):
     resume_text: str = Field(..., min_length=1, description="plain text of the resume")
     role: str = Field("general", description="only changes the metric ideas: general, backend, frontend, "
                       "fullstack, ml, data, systems")
+    classify: bool = Field(True, description="also run the PyTorch strong / weak classifier and blend it in")
 
 
 # ---------- PyTorch bullet classifier (classifier.py) ----------
@@ -151,11 +179,6 @@ class ClassifiedBullet(BaseModel):
     confidence: str  # sure / leaning / unsure
     rule_score: int  # what the rule-based checker (bullets.py) gives it, 0-100
     agrees_with_rules: bool  # False = the net and the rules disagree, worth a second look
-
-
-class ClassifierModelInfo(BaseModel):
-    source: str  # "saved model" (models/bullet_classifier.pt) or "trained on the fly" (no saved model)
-    examples: int  # how many labeled bullets it learned from
 
 
 class ClassifyReport(BaseModel):

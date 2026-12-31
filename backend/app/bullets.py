@@ -351,17 +351,26 @@ def bullet_report(resume_text: str, role: str = "general") -> dict:
 
     tenses = {c["tense"] for c in checked if c["tense"]}
     total = len(checked)
+    score = round(sum(c["score"] for c in checked) / total) if total else None
+    for c in checked:
+        # rule_score = what these checks alone say. classifier.add_classifier() can blend the
+        # PyTorch net's opinion into "score" later, so keep the rules-only number around too
+        c["rule_score"] = c["score"]
+        c["classifier"] = None
     return {
-        "score": round(sum(c["score"] for c in checked) / total) if total else None,
+        "score": score,
+        "rule_score": score,
         "total": total,
         "strong_starts": sum(c["verb_strength"] == "strong" for c in checked),
         "with_metrics": sum(c["has_metric"] for c in checked),
         "tense": ("mixed" if len(tenses) > 1 else next(iter(tenses))) if tenses else None,
         "metric_ideas": METRIC_IDEAS[role],
         "overused_verbs": overused,
-        "bullets": [{k: c[k] for k in ("text", "section", "entry", "score", "verb_strength", "tense",
-                                       "has_metric", "words", "issues")} for c in checked],
+        "bullets": [{k: c[k] for k in ("text", "section", "entry", "score", "rule_score", "verb_strength",
+                                       "tense", "has_metric", "words", "issues", "classifier")}
+                    for c in checked],
         "tips": _tips(checked, overused, role),
+        "classifier": None,  # filled in by classifier.add_classifier()
     }
 
 

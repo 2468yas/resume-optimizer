@@ -333,6 +333,64 @@ def classify_texts(texts: list[str], clf: BulletClassifier | None = None) -> lis
     return out
 
 
+# ---------- plugging it into the bullet report (bullets.py) ----------
+
+# blended bullet score = 60% rules + 40% the net's P(strong) * 100.
+# the net gets a real say because it beats the rules in cross-validation (it catches
+# "Built 4 microservices..." bullets that tick every rule box but say nothing about the result),
+# but the rules still lead because their issues come with a concrete "here's what to fix"
+CLASSIFIER_WEIGHT = 0.4
+
+
+def blend(rule_score: int, strong_prob: float) -> int:
+    return round((1 - CLASSIFIER_WEIGHT) * rule_score + CLASSIFIER_WEIGHT * strong_prob * 100)
+
+
+def add_classifier(report: dict, clf: BulletClassifier | None = None) -> dict:
+    """Adds the net's verdict to a bullet_report() result (changes it in place + returns it).
+
+    Every bullet gets a `classifier` verdict (strong / weak, P(strong), does it agree with
+    the rules) and its score becomes the 60/40 blend. The rules-only numbers stay around
+    as `rule_score`. If torch is missing (or anything else goes wrong) the report is left
+    rules-only with an error saying why, same idea as semantic scoring in analyzer.py.
+    """
+    summary = {"strong": 0, "weak": 0, "disagreements": 0, "weight": CLASSIFIER_WEIGHT,
+               "model": None, "error": None}
+    report["classifier"] = summary
+    bullets = report["bullets"]
+    if not bullets:
+        return report  # nothing to classify, don't bother loading / training the model
+
+    try:
+        clf = clf or get_classifier()
+        probs = clf.predict_proba([b["text"] for b in bullets])
+    except Exception as e:
+        summary["error"] = f"bullet classifier unavailable ({type(e).__name__}: {e})"
+        return report
+
+    fooled = 0  # bullets the rules are happy with but the net thinks are weak
+    for b, p in zip(bullets, probs):
+        label = LABELS[p >= 0.5]
+        rules_label = "strong" if b["rule_score"] >= RULE_STRONG_AT else "weak"
+        b["classifier"] = {"label": label, "strong_prob": round(p, 3), "confidence": _verdict(p),
+                           "agrees_with_rules": label == rules_label}
+        b["score"] = blend(b["rule_score"], p)
+        summary[label] += 1
+        summary["disagreements"] += label != rules_label
+        fooled += label == "weak" and rules_label == "strong"
+
+    report["score"] = round(sum(b["score"] for b in bullets) / len(bullets))
+    summary["model"] = {"source": str(clf.meta.get("source", "unknown")),
+                        "examples": int(clf.meta.get("examples", 0))}
+    if fooled:
+        # the classic: strong verb + a number + tech names, but no result. the rules can't see that
+        what = "bullet passes the rule checks but still reads" if fooled == 1 else \
+            "bullets pass the rule checks but still read"
+        report["tips"].append(f"{fooled} {what} weak to the classifier "
+                              "(usually a verb + a number, but no result) - say what changed because of it")
+    return report
+
+
 def classifier_report(resume_text: str | None = None, bullets: list[str] | None = None,
                       clf: BulletClassifier | None = None) -> dict:
     """The `/bullets/classify` response: every bullet on the resume (or the bullets

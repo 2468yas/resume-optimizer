@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import { buildAnalyzeForm, errorMessage } from "./api";
-import { evidenceText, formatScore, guessCategory, roleLabel, scoreTone, validateInput } from "./format";
+import {
+  bulletScoreHint,
+  disagreement,
+  evidenceText,
+  formatScore,
+  guessCategory,
+  roleLabel,
+  scoreTone,
+  validateInput,
+  verdictBadge,
+} from "./format";
+import type { BulletVerdict } from "./types";
 
 const file = (name: string, size = 10) => new File(["x".repeat(size)], name);
 
@@ -109,5 +120,58 @@ describe("guessCategory", () => {
     expect(guessCategory("general", cats)).toBe("tools");
     expect(guessCategory("general", [{ id: "language" }])).toBe("language");
     expect(guessCategory("ml", [])).toBe("tools");
+  });
+});
+
+const verdict = (v: Partial<BulletVerdict>): BulletVerdict => ({
+  label: "strong",
+  strong_prob: 0.92,
+  confidence: "sure",
+  agrees_with_rules: true,
+  ...v,
+});
+
+describe("verdictBadge", () => {
+  it("shows the label + P(strong) in the right color", () => {
+    expect(verdictBadge({ classifier: verdict({}) })).toMatchObject({ text: "strong 92%", tone: "good" });
+    const weak = verdictBadge({ classifier: verdict({ label: "weak", strong_prob: 0.081 }) });
+    expect(weak).toMatchObject({ text: "weak 8%", tone: "bad" });
+    expect(weak?.title).toContain("8% chance");
+  });
+  it("unsure is amber whichever way it leans", () => {
+    expect(verdictBadge({ classifier: verdict({ strong_prob: 0.55, confidence: "unsure" }) })?.tone).toBe("ok");
+    expect(verdictBadge({ classifier: verdict({ label: "weak", strong_prob: 0.45, confidence: "unsure" }) })?.tone).toBe("ok");
+  });
+  it("is null when the classifier didn't run", () => {
+    expect(verdictBadge({ classifier: null })).toBeNull();
+    expect(verdictBadge({})).toBeNull();
+  });
+});
+
+describe("disagreement", () => {
+  it("is null when the rules and the classifier agree", () => {
+    expect(disagreement({ classifier: verdict({}), rule_score: 90 })).toBeNull();
+    expect(disagreement({ classifier: null, rule_score: 90 })).toBeNull();
+  });
+  it("explains a hollow bullet the rules like", () => {
+    const msg = disagreement({ classifier: verdict({ label: "weak", strong_prob: 0.1, agrees_with_rules: false }), rule_score: 100 });
+    expect(msg).toContain("the rules give it 100");
+    expect(msg).toContain("reads weak");
+  });
+  it("explains a strong bullet the rules don't like", () => {
+    const msg = disagreement({ classifier: verdict({ agrees_with_rules: false }), rule_score: 60 });
+    expect(msg).toContain("only give it 60");
+  });
+});
+
+describe("bulletScoreHint", () => {
+  it("says how the score is blended", () => {
+    const c = { strong: 3, weak: 2, disagreements: 1, weight: 0.4, model: { source: "trained on the fly", examples: 320 } };
+    expect(bulletScoreHint({ classifier: c })).toMatch(/^60% rules \+ 40% classifier/);
+  });
+  it("falls back to rules only", () => {
+    const c = { strong: 0, weak: 0, disagreements: 0, weight: 0.4, model: null, error: "no torch" };
+    expect(bulletScoreHint({ classifier: c })).toMatch(/^rules only/);
+    expect(bulletScoreHint({ classifier: null })).toBe("doesn't change the match score");
   });
 });

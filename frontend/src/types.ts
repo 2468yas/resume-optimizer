@@ -77,16 +77,31 @@ export interface BulletIssue {
   message: string;
 }
 
+export interface ClassifierModelInfo {
+  source: string; // "saved model" or "trained on the fly"
+  examples: number; // how many labeled bullets it learned from
+}
+
+// the PyTorch classifier's opinion of one bullet (backend/app/classifier.py)
+export interface BulletVerdict {
+  label: "strong" | "weak";
+  strong_prob: number; // 0-1
+  confidence: "sure" | "leaning" | "unsure";
+  agrees_with_rules: boolean; // false = the net and the rule checks disagree
+}
+
 export interface BulletCheck {
   text: string;
   section: string;
   entry: string;
-  score: number;
+  score: number; // 60% rules + 40% classifier when it ran, otherwise = rule_score
+  rule_score: number; // rule checks only
   verb_strength: "strong" | "ok" | "weak" | "none";
   tense: string | null;
   has_metric: boolean;
   words: number;
   issues: BulletIssue[];
+  classifier?: BulletVerdict | null; // null = classifier didn't run
 }
 
 export interface OverusedVerb {
@@ -94,8 +109,18 @@ export interface OverusedVerb {
   count: number;
 }
 
+export interface BulletClassifierSummary {
+  strong: number;
+  weak: number;
+  disagreements: number;
+  weight: number; // share of each bullet's score that comes from the classifier (0.4)
+  model: ClassifierModelInfo | null;
+  error?: string | null; // set when it couldn't run (e.g. no torch on the server)
+}
+
 export interface BulletsReport {
   score: number | null;
+  rule_score: number | null; // same average, rules only
   total: number;
   strong_starts: number;
   with_metrics: number;
@@ -104,6 +129,7 @@ export interface BulletsReport {
   overused_verbs: OverusedVerb[];
   bullets: BulletCheck[];
   tips: string[];
+  classifier?: BulletClassifierSummary | null; // null = classifier wasn't asked for
 }
 
 export interface ContactInfo {

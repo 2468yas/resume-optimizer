@@ -1,4 +1,5 @@
-"""Tests for the PyTorch bullet classifier (classifier.py), its training script, the API and the CLI.
+"""Tests for the PyTorch bullet classifier (classifier.py), its training script, the API and the CLI,
+plus how it plugs into the full report (strong / weak verdict per bullet, blended bullet score).
 
 The net is tiny (trains in about a second on CPU), so most tests train the real thing.
 Those skip themselves if torch isn't installed. The API / CLI plumbing tests use a
@@ -14,8 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import classifier, cli, train_classifier
+from backend.app.analyzer import analyze
+from backend.app.bullets import bullet_report, has_metric
 from backend.app.classifier import (
+    CLASSIFIER_WEIGHT,
     DATA_PATH,
+    add_classifier,
+    blend,
     classifier_report,
     classify_texts,
     cross_validate,
@@ -32,19 +38,6 @@ from backend.app.main import app
 SAMPLES = Path(__file__).resolve().parents[1] / "eval" / "samples"
 ROLES = {"backend", "frontend", "fullstack", "ml", "data", "systems"}
 client = TestClient(app)
-
-
-@pytest.fixture(scope="session")
-def no_model_path(tmp_path_factory):
-    # a path with no saved model on it, the same one for the whole run so the
-    # trained-on-the-fly model gets cached once instead of retrained in every test
-    return tmp_path_factory.mktemp("models") / "bullet_classifier.pt"
-
-
-@pytest.fixture(autouse=True)
-def isolated_model(monkeypatch, no_model_path):
-    # never pick up a models/bullet_classifier.pt you trained yourself
-    monkeypatch.setenv("RESUME_OPTIMIZER_BULLET_MODEL", str(no_model_path))
 
 
 @pytest.fixture(scope="module")
@@ -77,13 +70,26 @@ def fake_clf(monkeypatch):
 # ---------- the labeled dataset ----------
 
 def test_dataset_covers_every_role_both_labels(dataset):
-    assert len(dataset) >= 250
+    assert len(dataset) >= 300
     roles = {e["role"] for e in dataset}
     assert ROLES <= roles  # every SWE flavor, not just backend
     for role in ROLES:
         labels = [e["label"] for e in dataset if e["role"] == role]
         # roughly balanced per role so the model can't just learn "ML bullets are strong"
-        assert labels.count("strong") >= 12 and labels.count("weak") >= 12, role
+        assert labels.count("strong") >= 20 and labels.count("weak") >= 20, role
+
+
+def test_dataset_has_borderline_bullets_for_every_role(dataset):
+    # the cases that are actually hard, for every kind of role:
+    # weak bullets that look fine to the rules (verb + number + tech, but no result) ...
+    for role in ROLES:
+        fooled = [e for e in dataset if e["role"] == role and e["label"] == "weak"
+                  and rule_label(e["text"]) == "strong"]
+        assert len(fooled) >= 8, role
+        # ... and strong bullets with no number, where the result is in words instead
+        wordy = [e for e in dataset if e["role"] == role and e["label"] == "strong"
+                 and not has_metric(e["text"])]
+        assert len(wordy) >= 3, role
 
 
 def test_dataset_has_no_duplicates_and_is_fake(dataset):
@@ -370,3 +376,135 @@ def test_train_script_needs_both_labels(tmp_path):
     one.write_text('label,role,text\nweak,data,"Did dashboards"\n')
     with pytest.raises(SystemExit):
         train_classifier.main(["--data", str(one), "--no-save"])
+
+
+# ---------- in the full report: verdict per bullet + blended score ----------
+
+def test_blend():
+    assert CLASSIFIER_WEIGHT == 0.4
+    assert blend(100, 1.0) == 100 and blend(0, 0.0) == 0
+    assert blend(80, 0.1) == 52  # rules happy, net not: drops out of the "good" range
+    assert blend(35, 0.9) == 57  # and the other way around
+
+
+def test_add_classifier_blends_scores(fake_clf):
+    report = bullet_report((SAMPLES / "weak_bullets_resume.txt").read_text())
+    rules_only = report["score"]
+    add_classifier(report)
+    assert report["rule_score"] == rules_only  # the rules-only number is kept
+    c = report["classifier"]
+    assert c["model"] == {"source": "fake", "examples": 3} and c["error"] is None
+    assert c["weight"] == CLASSIFIER_WEIGHT
+    assert c["strong"] + c["weak"] == report["total"] == 14
+    for b in report["bullets"]:
+        v = b["classifier"]
+        assert v["label"] == ("strong" if v["strong_prob"] >= 0.5 else "weak")
+        assert b["score"] == blend(b["rule_score"], v["strong_prob"])
+        assert v["agrees_with_rules"] == ((b["rule_score"] >= 70) == (v["label"] == "strong"))
+    assert c["disagreements"] == sum(not b["classifier"]["agrees_with_rules"] for b in report["bullets"])
+    assert report["score"] == round(sum(b["score"] for b in report["bullets"]) / 14)
+
+
+def test_add_classifier_flags_bullets_the_rules_miss():
+    pytest.importorskip("torch")
+    resume = ("EXPERIENCE\nBackend Intern, Acme (2024)\n"
+              "- Built 4 microservices in Go with gRPC and deployed them to Kubernetes\n"
+              "- Cut p99 latency of the search API from 900 ms to 120 ms by caching hot queries in Redis\n")
+    report = add_classifier(bullet_report(resume))
+    hollow, good = report["bullets"]
+    assert hollow["rule_score"] == 100 and hollow["classifier"]["label"] == "weak"
+    assert hollow["classifier"]["agrees_with_rules"] is False
+    assert hollow["score"] < 70 <= good["score"]
+    assert report["classifier"]["disagreements"] == 1
+    assert report["tips"][-1].startswith("1 bullet passes the rule checks but still reads weak")
+
+
+def test_add_classifier_without_torch_keeps_rules_only(monkeypatch):
+    def boom():
+        raise ImportError("PyTorch isn't installed (pip install torch)")
+
+    monkeypatch.setattr(classifier, "get_classifier", boom)
+    report = bullet_report((SAMPLES / "sample_resume.txt").read_text())
+    before = [b["score"] for b in report["bullets"]]
+    add_classifier(report)
+    assert "pip install torch" in report["classifier"]["error"]
+    assert report["classifier"]["model"] is None
+    assert [b["score"] for b in report["bullets"]] == before == [b["rule_score"] for b in report["bullets"]]
+    assert all(b["classifier"] is None for b in report["bullets"])
+
+
+def test_add_classifier_no_bullets_doesnt_load_the_model(monkeypatch):
+    monkeypatch.setattr(classifier, "get_classifier", lambda: pytest.fail("shouldn't load a model"))
+    report = add_classifier(bullet_report("SKILLS\nPython, SQL\n"))
+    assert report["classifier"]["model"] is None and report["classifier"]["strong"] == 0
+    assert report["score"] is None
+
+
+def test_analyze_runs_the_classifier(fake_clf):
+    resume = (SAMPLES / "sample_resume.txt").read_text()
+    job = (SAMPLES / "jobs" / "backend.txt").read_text()
+    report = analyze(resume, job)
+    assert report["bullets"]["classifier"]["model"]["source"] == "fake"
+    assert all(b["classifier"] for b in report["bullets"]["bullets"])
+    # the section chart uses the blended scores too
+    exp = next(r for r in report["charts"]["sections"] if r["section"] == "experience")
+    exp_scores = [b["score"] for b in report["bullets"]["bullets"] if b["section"] == "experience"]
+    assert exp["bullet_score"] == round(sum(exp_scores) / len(exp_scores))
+
+    off = analyze(resume, job, classify=False)
+    assert off["bullets"]["classifier"] is None
+    assert all(b["score"] == b["rule_score"] for b in off["bullets"]["bullets"])
+
+
+def test_api_analyze_has_verdicts(fake_clf):
+    body = {"resume_text": (SAMPLES / "sample_resume.txt").read_text(),
+            "job_text": (SAMPLES / "jobs" / "ml.txt").read_text()}
+    r = client.post("/analyze/text", json=body)
+    assert r.status_code == 200
+    b = r.json()["bullets"]
+    assert b["classifier"]["model"]["source"] == "fake"
+    assert {"label", "strong_prob", "confidence", "agrees_with_rules"} == set(b["bullets"][0]["classifier"])
+    assert "rule_score" in b["bullets"][0] and b["rule_score"] is not None
+
+    off = client.post("/analyze/text", json={**body, "classify": False}).json()["bullets"]
+    assert off["classifier"] is None and off["bullets"][0]["classifier"] is None
+
+    # same switch on the multipart form endpoint the web app uses
+    form = client.post("/analyze", data={**body, "classify": "false"}).json()["bullets"]
+    assert form["classifier"] is None
+
+
+def test_api_bullets_endpoint_classifies(fake_clf):
+    resume = (SAMPLES / "weak_bullets_resume.txt").read_text()
+    on = client.post("/bullets", json={"resume_text": resume}).json()
+    assert on["classifier"]["strong"] + on["classifier"]["weak"] == 14
+    off = client.post("/bullets", json={"resume_text": resume, "classify": False}).json()
+    assert off["classifier"] is None and off["score"] == off["rule_score"]
+
+
+def test_api_bullets_without_torch_still_works(monkeypatch):
+    def boom():
+        raise ImportError("PyTorch isn't installed (pip install torch)")
+
+    monkeypatch.setattr(classifier, "get_classifier", boom)
+    r = client.post("/bullets", json={"resume_text": (SAMPLES / "sample_resume.txt").read_text()})
+    assert r.status_code == 200  # rules-only report + the reason, not a 503
+    assert "torch" in r.json()["classifier"]["error"]
+
+
+def test_cli_bullets_shows_the_classifier(fake_clf, capsys):
+    assert cli.main([str(SAMPLES / "weak_bullets_resume.txt"), "--bullets"]) == 0
+    out = capsys.readouterr().out
+    assert "classifier: " in out and "60% rules + 40% classifier" in out
+    assert "weak (10% strong, sure)" in out
+    assert cli.main([str(SAMPLES / "weak_bullets_resume.txt"), "--bullets", "--no-classify"]) == 0
+    assert "classifier" not in capsys.readouterr().out
+
+
+def test_cli_full_report_shows_the_classifier(fake_clf, capsys):
+    resume = SAMPLES / "sample_resume.txt"
+    assert cli.main([str(resume), str(SAMPLES / "jobs" / "backend.txt")]) == 0
+    out = capsys.readouterr().out
+    assert "classifier: " in out and "where it disagrees with the rules" in out
+    # the fake says "weak" for bullets without a digit, the rules are fine with some of those -> flagged
+    assert "! rules say" in out

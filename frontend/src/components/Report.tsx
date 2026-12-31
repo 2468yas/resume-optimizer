@@ -1,7 +1,7 @@
 // Right side of the page: everything /analyze sends back, biggest stuff first.
 import { useState } from "react";
 
-import { formatScore, scoreTone, STATUS_CLASSES, TONE_CLASSES } from "../format";
+import { bulletScoreHint, disagreement, formatScore, scoreTone, STATUS_CLASSES, TONE_CLASSES, verdictBadge } from "../format";
 import type { AnalyzeResponse, BulletCheck, CustomSkillsResponse } from "../types";
 import ChartsCard from "./Charts";
 import DiscoveredTools from "./DiscoveredTools";
@@ -23,7 +23,7 @@ export default function Report({ report, custom, onSkillsChanged }: Props) {
         <ScoreTile label="Skills" score={scores.skills_coverage} />
         <ScoreTile label="Keywords" score={scores.keyword_coverage} />
         {semantic && <ScoreTile label="Semantic" score={scores.semantic_match} hint={semantic.error ?? undefined} />}
-        <ScoreTile label="Bullet quality" score={bullets.score} hint="doesn't change the match score" />
+        <ScoreTile label="Bullet quality" score={bullets.score} hint={bulletScoreHint(bullets)} />
         <ScoreTile label="ATS format" score={ats.score} hint="doesn't change the match score" />
       </div>
 
@@ -169,12 +169,23 @@ function BulletsCard({ report }: { report: AnalyzeResponse }) {
   const b = report.bullets;
   // worst bullets first is way more useful than resume order when there are a lot of them
   const [worstFirst, setWorstFirst] = useState(true);
-  const list = worstFirst ? [...b.bullets].sort((x, y) => x.score - y.score) : b.bullets;
+  // just the bullets where the rules and the classifier disagree, those are the interesting ones
+  const [onlyDisagree, setOnlyDisagree] = useState(false);
+  const clf = b.classifier;
+  const shown = onlyDisagree ? b.bullets.filter((x) => disagreement(x)) : b.bullets;
+  const list = worstFirst ? [...shown].sort((x, y) => x.score - y.score) : shown;
   return (
     <Card
       title="Bullet quality"
       subtitle={`${b.total} bullets, ${b.strong_starts} start with a strong verb, ${b.with_metrics} have a number`}
     >
+      {clf?.model && (
+        <p className="mb-3 text-sm text-slate-600">
+          Classifier ({clf.model.source}, learned from {clf.model.examples} labeled bullets): <b>{clf.strong}</b> strong,{" "}
+          <b>{clf.weak}</b> weak, <b>{clf.disagreements}</b> where it disagrees with the rule checks.
+        </p>
+      )}
+      {clf?.error && <p className="mb-3 text-sm text-amber-700">Classifier didn't run, scores are rules only: {clf.error}</p>}
       {b.tips.length > 0 && (
         <ul className="mb-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
           {b.tips.map((t, i) => (
@@ -184,39 +195,67 @@ function BulletsCard({ report }: { report: AnalyzeResponse }) {
       )}
       <p className="mb-3 text-xs text-slate-500">Metric ideas: {b.metric_ideas}</p>
       {b.bullets.length > 1 && (
-        <label className="mb-2 flex items-center gap-2 text-xs text-slate-600">
-          <input type="checkbox" checked={worstFirst} onChange={(e) => setWorstFirst(e.target.checked)} />
-          worst first
-        </label>
+        <div className="mb-2 flex flex-wrap gap-4 text-xs text-slate-600">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={worstFirst} onChange={(e) => setWorstFirst(e.target.checked)} />
+            worst first
+          </label>
+          {clf?.model && clf.disagreements > 0 && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={onlyDisagree} onChange={(e) => setOnlyDisagree(e.target.checked)} />
+              only where the rules disagree ({clf.disagreements})
+            </label>
+          )}
+        </div>
       )}
       {list.length ? (
         <ul className="space-y-2">
-          {list.map((bullet, i) => (
-            <li key={i} className="rounded-lg border border-slate-200 p-3">
-              <div className="flex items-start gap-3">
-                <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-bold tabular-nums ${TONE_CLASSES[scoreTone(bullet.score)]}`}>
-                  {formatScore(bullet.score)}
-                </span>
-                <div className="min-w-0 text-sm">
-                  <p className="text-slate-800">{bullet.text}</p>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    {bullet.entry || bullet.section} · {VERB_LABEL[bullet.verb_strength]}
-                    {bullet.has_metric ? " · has a number" : ""}
-                  </p>
-                  {bullet.issues.length > 0 && (
-                    <ul className="mt-1.5 space-y-0.5 text-xs text-rose-700">
-                      {bullet.issues.map((issue) => (
-                        <li key={issue.code}>→ {issue.message}</li>
-                      ))}
-                    </ul>
-                  )}
+          {list.map((bullet, i) => {
+            const badge = verdictBadge(bullet);
+            const disagree = disagreement(bullet);
+            return (
+              <li key={i} className="rounded-lg border border-slate-200 p-3">
+                <div className="flex items-start gap-3">
+                  <span
+                    title={bullet.classifier ? `rules ${bullet.rule_score}, blended with the classifier` : undefined}
+                    className={`shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-bold tabular-nums ${TONE_CLASSES[scoreTone(bullet.score)]}`}
+                  >
+                    {formatScore(bullet.score)}
+                  </span>
+                  <div className="min-w-0 text-sm">
+                    <p className="text-slate-800">{bullet.text}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                      {badge && (
+                        <span title={badge.title} className={`rounded border px-1.5 py-px font-semibold ${TONE_CLASSES[badge.tone]}`}>
+                          {badge.text}
+                        </span>
+                      )}
+                      {disagree && (
+                        <span title={disagree} className="rounded bg-violet-100 px-1.5 py-px font-semibold text-violet-800">
+                          rules disagree
+                        </span>
+                      )}
+                      <span>
+                        {bullet.entry || bullet.section} · {VERB_LABEL[bullet.verb_strength]}
+                        {bullet.has_metric ? " · has a number" : ""}
+                      </span>
+                    </div>
+                    {disagree && <p className="mt-1 text-xs text-violet-700">→ {disagree}</p>}
+                    {bullet.issues.length > 0 && (
+                      <ul className="mt-1.5 space-y-0.5 text-xs text-rose-700">
+                        {bullet.issues.map((issue) => (
+                          <li key={issue.code}>→ {issue.message}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <Empty>No bullets found under Experience / Projects.</Empty>
+        <Empty>{onlyDisagree ? "No disagreements." : "No bullets found under Experience / Projects."}</Empty>
       )}
     </Card>
   );

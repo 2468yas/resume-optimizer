@@ -11,6 +11,9 @@ machine and in CI. (test_ner.py fakes a parsed doc to cover the noun-chunk path.
 
 And every test gets its own empty custom skill list in a temp folder, so tests never read
 (or write to) the custom_skills.json you made by clicking "add to skill list".
+
+Same for the bullet classifier: tests never load a models/bullet_classifier.pt you trained
+yourself, they always use the one trained on the fly from the sample data.
 """
 
 import re
@@ -66,3 +69,16 @@ def broken_model(monkeypatch):
         raise ImportError("No module named 'sentence_transformers'")
 
     monkeypatch.setattr(matcher, "get_model", boom)
+
+
+@pytest.fixture(scope="session")
+def no_model_path(tmp_path_factory):
+    # a path with no saved model on it, the same one for the whole run so the
+    # trained-on-the-fly model gets cached once instead of retrained in every test
+    return tmp_path_factory.mktemp("models") / "bullet_classifier.pt"
+
+
+@pytest.fixture(autouse=True)
+def isolated_model(monkeypatch, no_model_path):
+    # the full report runs the bullet classifier too, so every test needs this, not just test_classifier.py
+    monkeypatch.setenv("RESUME_OPTIMIZER_BULLET_MODEL", str(no_model_path))

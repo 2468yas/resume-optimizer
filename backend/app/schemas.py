@@ -113,6 +113,16 @@ class BulletVerdict(BaseModel):
     agrees_with_rules: bool  # False = the net and the rule checks disagree, worth a second look
 
 
+class BulletRewrite(BaseModel):
+    # a suggested better version of one bullet (rewrite.py). [bracketed] bits are for you to fill in
+    text: str | None  # the rewrite, None if the templates had nothing to change (see changes / alt_verbs)
+    changes: list[str]  # what got changed and why, short
+    placeholders: list[str]  # the [X] / [N] / [how / with what] bits to fill in with real info
+    alt_verbs: list[str]  # other good verbs to start with, picked for the role
+    score_after: int | None  # rules-only score of the rewrite once the placeholders are filled in
+    source: str  # "template" or "llm"
+
+
 class BulletCheck(BaseModel):
     text: str
     section: str  # experience / projects / leadership
@@ -125,6 +135,7 @@ class BulletCheck(BaseModel):
     words: int
     issues: list[BulletIssue]
     classifier: BulletVerdict | None = None  # None when the classifier didn't run
+    rewrite: BulletRewrite | None = None  # None when the bullet has no issues
 
 
 class OverusedVerb(BaseModel):
@@ -160,6 +171,40 @@ class BulletsRequest(BaseModel):
     role: str = Field("general", description="only changes the metric ideas: general, backend, frontend, "
                       "fullstack, ml, data, systems")
     classify: bool = Field(True, description="also run the PyTorch strong / weak classifier and blend it in")
+
+
+# ---------- bullet rewrites (rewrite.py) ----------
+
+class RewriteRequest(BaseModel):
+    # same as /bullets/classify: a whole resume OR a list of bullets
+    resume_text: str | None = Field(None, description="plain text of the resume")
+    bullets: list[str] | None = Field(None, max_length=200, description="or just the bullets, one per item")
+    role: str = Field("general", description="picks the verbs + result placeholders: general, backend, "
+                      "frontend, fullstack, ml, data, systems")
+    use_llm: bool = Field(False, description="try the server's LLM first, templates as the fallback")
+
+
+class RewrittenBullet(BaseModel):
+    text: str
+    section: str | None  # None when you sent loose bullets
+    entry: str | None
+    score: int  # rules-only score of the original, 0-100
+    issues: list[str]  # issue codes from the bullet checker
+    rewrite: BulletRewrite | None  # None = nothing wrong with it
+
+
+class LlmStatus(BaseModel):
+    requested: bool  # use_llm was on
+    used: int  # how many bullets the LLM rewrote (the rest are templates)
+    error: str | None  # why it didn't (no LLM set up, network error, answer failed the checks...)
+
+
+class RewriteReport(BaseModel):
+    role: str
+    total: int
+    rewritten: int  # bullets that got a rewrite
+    llm: LlmStatus
+    bullets: list[RewrittenBullet]  # in resume order
 
 
 # ---------- PyTorch bullet classifier (classifier.py) ----------

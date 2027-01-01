@@ -13,6 +13,7 @@ Endpoints:
     POST /roles/detect   -> just guess the role of a job posting
     POST /bullets        -> just grade the resume bullets (no job posting needed, classifier blended in)
     POST /bullets/classify -> PyTorch classifier: P(strong) for every bullet, weakest first
+    POST /bullets/rewrite -> a suggested rewrite for every weak bullet (templates, or an LLM if one's set up)
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
     GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
     POST /skills/extract -> spaCy NER on any text: known skills + skill-looking things we don't know yet
@@ -44,6 +45,7 @@ from .charts import CATEGORY_LABELS
 from .classifier import add_classifier, classifier_report
 from .ner import skills_extract
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
+from .rewrite import add_rewrites, rewrite_report
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
 from .samples import load_samples
 from .schemas import (
@@ -60,6 +62,8 @@ from .schemas import (
     DetectRoleRequest,
     DetectRoleResponse,
     HealthResponse,
+    RewriteReport,
+    RewriteRequest,
     RolePresetInfo,
     SamplesResponse,
     SkillsExtractRequest,
@@ -74,7 +78,7 @@ from .skills_db import (
     remove_custom_skill,
 )
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -192,7 +196,9 @@ def bullets(body: BulletsRequest) -> dict:
         raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
     report = bullet_report(_check_text("resume_text", body.resume_text), role=role)
     # no torch -> add_classifier leaves the scores rules-only + says why, so no 503 needed here
-    return add_classifier(report) if body.classify else report
+    if body.classify:
+        report = add_classifier(report)
+    return add_rewrites(report, role=role)
 
 
 @app.post("/bullets/classify", response_model=ClassifyReport)
@@ -211,6 +217,24 @@ def bullets_classify(body: ClassifyRequest) -> dict:
         return classifier_report(**args)
     except ImportError as e:  # torch isn't installed
         raise HTTPException(status_code=503, detail=str(e)) from e
+
+
+@app.post("/bullets/rewrite", response_model=RewriteReport)
+def bullets_rewrite(body: RewriteRequest) -> dict:
+    # templates by default (instant). use_llm=true tries the server's LLM (RESUME_OPTIMIZER_LLM_URL)
+    # and quietly falls back to the templates for any bullet it can't do, llm.error says why
+    role = GENERAL.id if body.role == "auto" else body.role
+    if role != GENERAL.id and role not in PRESETS:
+        options = ", ".join([GENERAL.id, *PRESETS])
+        raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
+    if body.bullets is not None:
+        bullets = [b for b in body.bullets if b.strip()]
+        if not bullets:
+            raise HTTPException(status_code=422, detail="bullets is empty")
+        for b in bullets:
+            _check_text("bullet", b)
+        return rewrite_report(bullets=bullets, role=role, use_llm=body.use_llm)
+    return rewrite_report(_check_text("resume_text", body.resume_text), role=role, use_llm=body.use_llm)
 
 
 @app.post("/ats", response_model=AtsReport)

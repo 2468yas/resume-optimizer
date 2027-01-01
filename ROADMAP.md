@@ -16,7 +16,8 @@ One feature at a time, each one tested before it ships. Check marks = done.
 - [x] Make the spaCy NER the main skill extractor + "add to skill list" for discovered skills (save them to a local taxonomy file, pick a category), and catch lowercase tool names (gdb, perf, dbt-style)
 - [x] PyTorch bullet classifier (strong vs weak bullets) with a small labeled dataset and training script
 - [x] Bullet classifier in the web app + full report: strong / weak badge and "the rules disagree" flag on every bullet, blend P(strong) into the bullet score, grow the labeled set (more borderline bullets per role)
-- [ ] Role-specific bullet rewrite suggestions (template engine first, optional LLM hook)
+- [x] Role-specific bullet rewrite suggestions (template engine first, optional LLM hook)
+- [ ] LLM rewrites in the web app: "ask the LLM" button per bullet (only shown when the server has an LLM set up), side-by-side with the template version, plus an eval of LLM vs template rewrites on the labeled set
 - [ ] Compare one resume against multiple job postings and rank them
 - [ ] Export report as HTML/PDF
 - [ ] Eval set + metrics: precision/recall of skill extraction on labeled samples

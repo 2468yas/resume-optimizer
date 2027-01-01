@@ -1,8 +1,18 @@
 // Right side of the page: everything /analyze sends back, biggest stuff first.
 import { useState } from "react";
 
-import { bulletScoreHint, disagreement, formatScore, scoreTone, STATUS_CLASSES, TONE_CLASSES, verdictBadge } from "../format";
-import type { AnalyzeResponse, BulletCheck, CustomSkillsResponse } from "../types";
+import {
+  bulletScoreHint,
+  disagreement,
+  formatScore,
+  placeholderParts,
+  rewriteGain,
+  scoreTone,
+  STATUS_CLASSES,
+  TONE_CLASSES,
+  verdictBadge,
+} from "../format";
+import type { AnalyzeResponse, BulletCheck, BulletRewrite, CustomSkillsResponse } from "../types";
 import ChartsCard from "./Charts";
 import DiscoveredTools from "./DiscoveredTools";
 import { Card, Chip, Empty, ScoreTile } from "./ui";
@@ -248,6 +258,7 @@ function BulletsCard({ report }: { report: AnalyzeResponse }) {
                         ))}
                       </ul>
                     )}
+                    {bullet.rewrite && <RewriteBox ruleScore={bullet.rule_score} rewrite={bullet.rewrite} />}
                   </div>
                 </div>
               </li>
@@ -258,6 +269,73 @@ function BulletsCard({ report }: { report: AnalyzeResponse }) {
         <Empty>{onlyDisagree ? "No disagreements." : "No bullets found under Experience / Projects."}</Empty>
       )}
     </Card>
+  );
+}
+
+// "Try:" box under a weak bullet: the suggested rewrite with the [placeholders] highlighted,
+// a copy button, what changed, and a few other verbs that fit the role
+function RewriteBox({ ruleScore, rewrite }: { ruleScore: number; rewrite: BulletRewrite }) {
+  const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState(false);
+  const gain = rewriteGain(ruleScore, rewrite);
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard blocked (http, old browser...) - the text is right there to select by hand
+    }
+  }
+
+  return (
+    <div className="mt-2 rounded-md border border-sky-200 bg-sky-50 p-2.5 text-xs">
+      {rewrite.text ? (
+        <>
+          <div className="flex items-start gap-2">
+            <span className="shrink-0 font-semibold text-sky-800">Try:</span>
+            <p className="min-w-0 flex-1 text-sm text-slate-800">
+              {placeholderParts(rewrite.text).map((p, i) =>
+                p.placeholder ? (
+                  <mark key={i} title="fill this in with the real info (or drop it)" className="rounded bg-amber-200 px-0.5 text-amber-900">
+                    {p.text}
+                  </mark>
+                ) : (
+                  <span key={i}>{p.text}</span>
+                ),
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => copy(rewrite.text!)}
+              className="shrink-0 rounded border border-sky-300 bg-white px-1.5 py-0.5 font-medium text-sky-800 hover:bg-sky-100"
+            >
+              {copied ? "copied" : "copy"}
+            </button>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-slate-500">
+            {gain && <span>{gain}</span>}
+            {rewrite.source === "llm" && <span>written by the LLM</span>}
+            {rewrite.changes.length > 0 && (
+              <button type="button" className="text-sky-700 underline" onClick={() => setOpen(!open)}>
+                {open ? "hide" : "what changed"}
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="text-slate-600">{rewrite.changes[0] ?? "No template rewrite for this one."}</p>
+      )}
+      {open && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-600">
+          {rewrite.changes.map((c, i) => (
+            <li key={i}>{c}</li>
+          ))}
+        </ul>
+      )}
+      {rewrite.alt_verbs.length > 0 && <p className="mt-1 text-slate-500">or start with: {rewrite.alt_verbs.join(", ")}</p>}
+    </div>
   );
 }
 

@@ -7,7 +7,8 @@ With semantic=True it also runs the embedding matcher (matcher.py) and blends
 that into the overall score. It also figures out what kind of role the posting
 is (roles.py) and lists skills that role usually expects, grades how well
 each resume bullet is written (bullets.py rules + the PyTorch classifier in
-classifier.py, blended into one score per bullet), checks the format for stuff that
+classifier.py, blended into one score per bullet) and suggests a rewrite for the
+weak ones (rewrite.py), checks the format for stuff that
 trips up ATS parsers (ats.py), builds the Plotly chart data (charts.py), and
 uses spaCy (ner.py) to spot tools the posting asks for that our skill list doesn't know yet.
 """
@@ -21,6 +22,7 @@ from .charts import chart_report
 from .classifier import add_classifier
 from .keywords import term_counts, tokenize, top_keywords
 from .ner import discovery_report
+from .rewrite import add_rewrites
 from .roles import role_report
 from .sections import section_report, split_sections
 from .skills import extract_skills, skill_engine
@@ -139,6 +141,8 @@ def analyze(
         # second opinion from the PyTorch net: strong / weak badge per bullet, blended into its score.
         # first call trains (or loads) the model, ~1 s. never breaks the report if torch is missing
         bullets = add_classifier(bullets)
+    # a suggested rewrite for every bullet with a problem (templates, role-specific verbs + result ideas)
+    bullets = add_rewrites(bullets, role=role_info["id"])
     # ATS format checks (contact info, headers, columns, tables, pages). doesn't touch the score either
     ats = ats_report(resume_text, layout)
     # chart data + plotly figures (coverage by skill category, keywords, section by section)

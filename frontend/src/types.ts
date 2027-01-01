@@ -90,6 +90,16 @@ export interface BulletVerdict {
   agrees_with_rules: boolean; // false = the net and the rule checks disagree
 }
 
+// a suggested better version of a bullet (backend/app/rewrite.py). [bracketed] bits are for you to fill in
+export interface BulletRewrite {
+  text: string | null; // null = the templates had nothing to change, see changes / alt_verbs
+  changes: string[];
+  placeholders: string[]; // "[X]", "[N]", "[how / with what]"...
+  alt_verbs: string[];
+  score_after: number | null; // rules-only score once the placeholders are filled in
+  source: "template" | "llm";
+}
+
 export interface BulletCheck {
   text: string;
   section: string;
@@ -102,6 +112,7 @@ export interface BulletCheck {
   words: number;
   issues: BulletIssue[];
   classifier?: BulletVerdict | null; // null = classifier didn't run
+  rewrite?: BulletRewrite | null; // null = nothing wrong with this bullet
 }
 
 export interface OverusedVerb {

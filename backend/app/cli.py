@@ -10,6 +10,8 @@
     python -m backend.app.cli resume.pdf --bullets --no-classify   # rules only, skip the PyTorch classifier
     python -m backend.app.cli resume.pdf --ats              # just the ATS format checks
     python -m backend.app.cli resume.pdf --classify         # PyTorch strong / weak verdict per bullet
+    python -m backend.app.cli resume.pdf --rewrite --role backend   # suggested rewrites for weak bullets
+    python -m backend.app.cli resume.pdf --rewrite --llm    # ask the LLM in RESUME_OPTIMIZER_LLM_URL first
     python -m backend.app.cli resume.pdf job.txt --charts charts.html   # + Plotly charts as a web page
     python -m backend.app.cli job.txt --skills              # spaCy NER: known + unknown skills in one file
     python -m backend.app.cli --add-skill Temporal --category backend   # add a discovered tool to your list
@@ -32,6 +34,7 @@ from .charts import charts_html
 from .classifier import add_classifier, classifier_report
 from .ner import skills_extract
 from .parsing import extract_text
+from .rewrite import add_rewrites, rewrite_report
 from .roles import ROLE_IDS, list_presets
 from .skills_db import (
     CATEGORIES,
@@ -167,6 +170,9 @@ def print_bullets(b: dict, worst: int | None = None) -> None:
             print(f"        {v['label']} ({round(v['strong_prob'] * 100)}% strong, {v['confidence']}){flag}")
         for issue in x["issues"]:
             print(f"        - {issue['message']}")
+        rw = x.get("rewrite")
+        if rw and rw["text"]:
+            print(f"        try: {rw['text']}")
 
 
 def print_classified(r: dict) -> None:
@@ -182,6 +188,29 @@ def print_classified(r: dict) -> None:
         # the rules' score next to it, with a ! when the two disagree
         flag = "" if b["agrees_with_rules"] else "  ! rules say " + str(b["rule_score"])
         print(f"  {b['label']:<6} {round(b['strong_prob'] * 100):>3}%  {text}{flag}")
+
+
+def print_rewrites(r: dict) -> None:
+    """--rewrite mode: every weak bullet next to a suggested better version."""
+    weak = [b for b in r["bullets"] if b["rewrite"]]
+    print(f"\nbullet rewrites ({r['role']}): {r['rewritten']} of {r['total']} bullets")
+    llm = r["llm"]
+    if llm["requested"]:
+        print(f"  llm rewrote {llm['used']}" + (f" ({llm['error']})" if llm["error"] else ""))
+    if not weak:
+        print("  nothing to rewrite, nice")
+        return
+    for b in weak:
+        rw = b["rewrite"]
+        print(f"\n  [{b['score']:>3}] {b['text']}")
+        if rw["text"]:
+            print(f"    -> {rw['text']}")
+            print(f"       (~{rw['score_after']} once the [brackets] are filled in, {rw['source']})")
+        for c in rw["changes"]:
+            print(f"       - {c}")
+        if rw["alt_verbs"]:
+            print(f"       or start with: {', '.join(rw['alt_verbs'])}")
+    print("\n  [brackets] = fill in the real info, or drop that part. never guess a number.")
 
 
 ATS_MARK = {"pass": "ok", "warn": "!!", "fail": "XX", "skip": "--"}
@@ -249,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="only run the PyTorch strong / weak bullet classifier on the resume (needs torch)")
     ap.add_argument("--no-classify", action="store_true",
                     help="skip the bullet classifier in the report / --bullets (bullet scores = rules only)")
+    ap.add_argument("--rewrite", action="store_true",
+                    help="suggest rewrites for the weak bullets (no job file needed); --role picks the verbs")
+    ap.add_argument("--llm", action="store_true",
+                    help="with --rewrite: try the LLM in RESUME_OPTIMIZER_LLM_URL first, then templates")
     ap.add_argument("--skills", action="store_true",
                     help="only run the spaCy skill NER on the first file: known skills + unknown ones")
     ap.add_argument("--charts", metavar="FILE.html",
@@ -276,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         report = bullet_report(extract_text(Path(args.resume)), role=role)
         if not args.no_classify:
             report = add_classifier(report)  # never fails, no torch = rules only + a note
+        report = add_rewrites(report, role=role)  # a "try:" line under each weak bullet
         if args.json:
             json.dump(report, sys.stdout, indent=2)
             print()
@@ -284,6 +318,18 @@ def main(argv: list[str] | None = None) -> int:
             print("\ntips:")
             for tip in report["tips"]:
                 print(f"  * {tip}")
+            print()
+        return 0
+    if args.rewrite:
+        if not args.resume:
+            ap.error("need a resume file")
+        role = "general" if args.role == "auto" else args.role
+        report = rewrite_report(extract_text(Path(args.resume)), role=role, use_llm=args.llm)
+        if args.json:
+            json.dump(report, sys.stdout, indent=2)
+            print()
+        else:
+            print_rewrites(report)
             print()
         return 0
     if args.classify:
@@ -324,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.resume or not args.job:
         ap.error("need a resume file and a job file "
-                 "(or --list-roles / --bullets / --ats / --classify / --skills)")
+                 "(or --list-roles / --bullets / --rewrite / --ats / --classify / --skills)")
 
     resume_text = extract_text(Path(args.resume))
     job_text = extract_text(Path(args.job))

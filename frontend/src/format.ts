@@ -1,5 +1,5 @@
 // Small display helpers, kept out of the components so they're easy to unit test.
-import type { BulletCheck, BulletsReport, CheckStatus, DiscoveredSkill, Evidence } from "./types";
+import type { BulletCheck, BulletRewrite, BulletsReport, CheckStatus, DiscoveredSkill, Evidence } from "./types";
 
 export const RESUME_EXTENSIONS = [".pdf", ".docx", ".txt"]; // same as backend/app/parsing.py SUPPORTED
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // same 5 MB limit as the API
@@ -124,6 +124,34 @@ export function disagreement(bullet: Pick<BulletCheck, "classifier" | "rule_scor
   return v.label === "weak"
     ? `the rules give it ${bullet.rule_score}, but it reads weak to the classifier - usually there's no result. What changed because of it?`
     : `the rules only give it ${bullet.rule_score}, but the classifier thinks it's a strong bullet - the rule issues may be minor`;
+}
+
+// ---------- bullet rewrites (backend/app/rewrite.py) ----------
+
+export interface TextPart {
+  text: string;
+  placeholder: boolean; // true = a [bracketed] bit you have to fill in yourself
+}
+
+// "Cut latency by [X]%" -> ["Cut latency by ", "[X]", "%"], so the UI can highlight the brackets
+export function placeholderParts(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/\[[^[\]]+\]/g)) {
+    const start = m.index ?? 0;
+    if (start > last) parts.push({ text: text.slice(last, start), placeholder: false });
+    parts.push({ text: m[0], placeholder: true });
+    last = start + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), placeholder: false });
+  return parts;
+}
+
+// the little "45 -> ~85" note next to a rewrite
+export function rewriteGain(score: number, rewrite: Pick<BulletRewrite, "score_after" | "placeholders">): string | null {
+  if (rewrite.score_after === null) return null;
+  const filled = rewrite.placeholders.length ? " once you fill in the brackets" : "";
+  return `${score} → ~${rewrite.score_after}${filled}`;
 }
 
 // hint under the "Bullet quality" score tile

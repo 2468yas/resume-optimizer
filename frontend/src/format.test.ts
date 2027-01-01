@@ -7,6 +7,8 @@ import {
   evidenceText,
   formatScore,
   guessCategory,
+  placeholderParts,
+  rewriteGain,
   roleLabel,
   scoreTone,
   validateInput,
@@ -173,5 +175,32 @@ describe("bulletScoreHint", () => {
     const c = { strong: 0, weak: 0, disagreements: 0, weight: 0.4, model: null, error: "no torch" };
     expect(bulletScoreHint({ classifier: c })).toMatch(/^rules only/);
     expect(bulletScoreHint({ classifier: null })).toBe("doesn't change the match score");
+  });
+});
+
+describe("placeholderParts", () => {
+  it("splits out the [bracketed] bits to fill in", () => {
+    expect(placeholderParts("Cut p99 latency by [X]% for [N] users")).toEqual([
+      { text: "Cut p99 latency by ", placeholder: false },
+      { text: "[X]", placeholder: true },
+      { text: "% for ", placeholder: false },
+      { text: "[N]", placeholder: true },
+      { text: " users", placeholder: false },
+    ]);
+  });
+  it("handles multi-word placeholders and text with none", () => {
+    expect(placeholderParts("[how / with what]")).toEqual([{ text: "[how / with what]", placeholder: true }]);
+    expect(placeholderParts("Built a scraper")).toEqual([{ text: "Built a scraper", placeholder: false }]);
+    expect(placeholderParts("")).toEqual([]);
+  });
+});
+
+describe("rewriteGain", () => {
+  it("shows old score -> new score, and mentions the brackets when there are some", () => {
+    expect(rewriteGain(45, { score_after: 85, placeholders: ["[N]"] })).toBe("45 → ~85 once you fill in the brackets");
+    expect(rewriteGain(90, { score_after: 100, placeholders: [] })).toBe("90 → ~100");
+  });
+  it("says nothing when there's no rewrite text to score", () => {
+    expect(rewriteGain(45, { score_after: null, placeholders: [] })).toBeNull();
   });
 });

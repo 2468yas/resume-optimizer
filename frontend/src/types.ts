@@ -98,6 +98,24 @@ export interface BulletRewrite {
   alt_verbs: string[];
   score_after: number | null; // rules-only score once the placeholders are filled in
   source: "template" | "llm";
+  tense: "past" | "present"; // what tense the rewrite is in, sent back for "ask the LLM"
+}
+
+// GET /llm: is there an LLM on the server? no -> the "ask the LLM" button stays hidden
+export interface LlmInfo {
+  enabled: boolean;
+  model: string | null;
+}
+
+// POST /bullets/rewrite/llm: one bullet, template vs LLM side by side
+export interface RewriteCompare {
+  text: string; // the original bullet
+  role: string;
+  score: number; // rules-only score of the original
+  issues: string[];
+  template: BulletRewrite;
+  llm: BulletRewrite | null; // null = the LLM failed or its answer didn't pass the guard
+  error: string | null; // why llm is null
 }
 
 export interface BulletCheck {

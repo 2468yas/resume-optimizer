@@ -7,6 +7,8 @@ The frontend will build its TypeScript types off this shape too.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -121,6 +123,7 @@ class BulletRewrite(BaseModel):
     alt_verbs: list[str]  # other good verbs to start with, picked for the role
     score_after: int | None  # rules-only score of the rewrite once the placeholders are filled in
     source: str  # "template" or "llm"
+    tense: str  # past / present, what tense the rewrite is in (past roles = past)
 
 
 class BulletCheck(BaseModel):
@@ -205,6 +208,31 @@ class RewriteReport(BaseModel):
     rewritten: int  # bullets that got a rewrite
     llm: LlmStatus
     bullets: list[RewrittenBullet]  # in resume order
+
+
+class LlmInfo(BaseModel):
+    # GET /llm: does this server have an LLM set up? (the web app hides the LLM button if not)
+    enabled: bool
+    model: str | None  # just the model name, the URL / key never leave the server
+
+
+class RewriteCompareRequest(BaseModel):
+    # one bullet, for the "ask the LLM" button
+    bullet: str = Field(..., min_length=1, max_length=1000, description="the bullet to rewrite")
+    role: str = Field("general", description="general, backend, frontend, fullstack, ml, data, systems")
+    tense: Literal["past", "present"] = Field("past", description="tense the rewrite should be in "
+                                              "(the template rewrite's `tense` in the report)")
+
+
+class RewriteCompare(BaseModel):
+    # template vs LLM for one bullet, side by side
+    text: str  # the original bullet
+    role: str
+    score: int  # rules-only score of the original, 0-100
+    issues: list[str]  # issue codes from the bullet checker
+    template: BulletRewrite  # always there (text can still be None if the templates had nothing)
+    llm: BulletRewrite | None  # None = the LLM failed or its answer didn't pass the guard
+    error: str | None  # why llm is None
 
 
 # ---------- PyTorch bullet classifier (classifier.py) ----------

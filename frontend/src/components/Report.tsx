@@ -1,10 +1,12 @@
 // Right side of the page: everything /analyze sends back, biggest stuff first.
 import { useState } from "react";
 
+import { rewriteWithLlm } from "../api";
 import {
   bulletScoreHint,
   disagreement,
   formatScore,
+  llmVerdict,
   placeholderParts,
   rewriteGain,
   scoreTone,
@@ -12,7 +14,7 @@ import {
   TONE_CLASSES,
   verdictBadge,
 } from "../format";
-import type { AnalyzeResponse, BulletCheck, BulletRewrite, CustomSkillsResponse } from "../types";
+import type { AnalyzeResponse, BulletCheck, BulletRewrite, CustomSkillsResponse, LlmInfo, RewriteCompare } from "../types";
 import ChartsCard from "./Charts";
 import DiscoveredTools from "./DiscoveredTools";
 import { Card, Chip, Empty, ScoreTile } from "./ui";
@@ -21,9 +23,10 @@ interface Props {
   report: AnalyzeResponse;
   custom: CustomSkillsResponse | null; // your own skill list, for the "add to skill list" buttons
   onSkillsChanged: () => void;
+  llm?: LlmInfo | null; // the server's LLM, if it has one: turns on the "ask the LLM" buttons
 }
 
-export default function Report({ report, custom, onSkillsChanged }: Props) {
+export default function Report({ report, custom, onSkillsChanged, llm = null }: Props) {
   const { scores, role, bullets, ats, semantic } = report;
   return (
     <div className="space-y-5">
@@ -75,7 +78,7 @@ export default function Report({ report, custom, onSkillsChanged }: Props) {
       <ChartsCard charts={report.charts} />
       <SkillsAndKeywords report={report} custom={custom} onSkillsChanged={onSkillsChanged} />
       {semantic && <SemanticCard report={report} />}
-      <BulletsCard report={report} />
+      <BulletsCard report={report} llm={llm} />
       <AtsCard report={report} />
     </div>
   );
@@ -175,7 +178,7 @@ const VERB_LABEL: Record<BulletCheck["verb_strength"], string> = {
   none: "no verb",
 };
 
-function BulletsCard({ report }: { report: AnalyzeResponse }) {
+function BulletsCard({ report, llm }: { report: AnalyzeResponse; llm: LlmInfo | null }) {
   const b = report.bullets;
   // worst bullets first is way more useful than resume order when there are a lot of them
   const [worstFirst, setWorstFirst] = useState(true);
@@ -258,7 +261,15 @@ function BulletsCard({ report }: { report: AnalyzeResponse }) {
                         ))}
                       </ul>
                     )}
-                    {bullet.rewrite && <RewriteBox ruleScore={bullet.rule_score} rewrite={bullet.rewrite} />}
+                    {bullet.rewrite && (
+                      <RewriteBox
+                        bullet={bullet.text}
+                        role={report.role.id}
+                        ruleScore={bullet.rule_score}
+                        rewrite={bullet.rewrite}
+                        llm={llm}
+                      />
+                    )}
                   </div>
                 </div>
               </li>
@@ -272,14 +283,26 @@ function BulletsCard({ report }: { report: AnalyzeResponse }) {
   );
 }
 
-// "Try:" box under a weak bullet: the suggested rewrite with the [placeholders] highlighted,
-// a copy button, what changed, and a few other verbs that fit the role
-function RewriteBox({ ruleScore, rewrite }: { ruleScore: number; rewrite: BulletRewrite }) {
-  const [copied, setCopied] = useState(false);
-  const [open, setOpen] = useState(false);
-  const gain = rewriteGain(ruleScore, rewrite);
+// the rewrite text with the [placeholders] highlighted
+function RewriteText({ text }: { text: string }) {
+  return (
+    <p className="min-w-0 flex-1 text-sm text-slate-800">
+      {placeholderParts(text).map((p, i) =>
+        p.placeholder ? (
+          <mark key={i} title="fill this in with the real info (or drop it)" className="rounded bg-amber-200 px-0.5 text-amber-900">
+            {p.text}
+          </mark>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </p>
+  );
+}
 
-  async function copy(text: string) {
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -288,31 +311,59 @@ function RewriteBox({ ruleScore, rewrite }: { ruleScore: number; rewrite: Bullet
       // clipboard blocked (http, old browser...) - the text is right there to select by hand
     }
   }
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      className="shrink-0 rounded border border-sky-300 bg-white px-1.5 py-0.5 font-medium text-sky-800 hover:bg-sky-100"
+    >
+      {copied ? "copied" : "copy"}
+    </button>
+  );
+}
+
+interface RewriteBoxProps {
+  bullet: string; // the original, sent to the LLM
+  role: string; // report.role.id, picks the verbs / metrics in the prompt
+  ruleScore: number;
+  rewrite: BulletRewrite;
+  llm: LlmInfo | null;
+}
+
+// "Try:" box under a weak bullet: the suggested rewrite with the [placeholders] highlighted,
+// a copy button, what changed, and a few other verbs that fit the role.
+// when the server has an LLM, an "ask the LLM" button puts its version next to the template one
+function RewriteBox({ bullet, role, ruleScore, rewrite, llm }: RewriteBoxProps) {
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [compare, setCompare] = useState<RewriteCompare | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
+  const gain = rewriteGain(ruleScore, rewrite);
+  // the analyze report can already hold an LLM rewrite (cli --llm style), no point asking again then
+  const canAsk = Boolean(llm?.enabled) && rewrite.source === "template";
+
+  async function ask() {
+    setAsking(true);
+    setAskError(null);
+    try {
+      setCompare(await rewriteWithLlm(bullet, role, rewrite.tense));
+    } catch (e) {
+      setAskError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAsking(false);
+    }
+  }
 
   return (
     <div className="mt-2 rounded-md border border-sky-200 bg-sky-50 p-2.5 text-xs">
-      {rewrite.text ? (
+      {compare ? (
+        <LlmCompare ruleScore={ruleScore} compare={compare} model={llm?.model ?? null} />
+      ) : rewrite.text ? (
         <>
           <div className="flex items-start gap-2">
             <span className="shrink-0 font-semibold text-sky-800">Try:</span>
-            <p className="min-w-0 flex-1 text-sm text-slate-800">
-              {placeholderParts(rewrite.text).map((p, i) =>
-                p.placeholder ? (
-                  <mark key={i} title="fill this in with the real info (or drop it)" className="rounded bg-amber-200 px-0.5 text-amber-900">
-                    {p.text}
-                  </mark>
-                ) : (
-                  <span key={i}>{p.text}</span>
-                ),
-              )}
-            </p>
-            <button
-              type="button"
-              onClick={() => copy(rewrite.text!)}
-              className="shrink-0 rounded border border-sky-300 bg-white px-1.5 py-0.5 font-medium text-sky-800 hover:bg-sky-100"
-            >
-              {copied ? "copied" : "copy"}
-            </button>
+            <RewriteText text={rewrite.text} />
+            <CopyButton text={rewrite.text} />
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-slate-500">
             {gain && <span>{gain}</span>}
@@ -327,7 +378,7 @@ function RewriteBox({ ruleScore, rewrite }: { ruleScore: number; rewrite: Bullet
       ) : (
         <p className="text-slate-600">{rewrite.changes[0] ?? "No template rewrite for this one."}</p>
       )}
-      {open && (
+      {open && !compare && (
         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-600">
           {rewrite.changes.map((c, i) => (
             <li key={i}>{c}</li>
@@ -335,6 +386,59 @@ function RewriteBox({ ruleScore, rewrite }: { ruleScore: number; rewrite: Bullet
         </ul>
       )}
       {rewrite.alt_verbs.length > 0 && <p className="mt-1 text-slate-500">or start with: {rewrite.alt_verbs.join(", ")}</p>}
+      {canAsk && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={ask}
+            disabled={asking}
+            className="rounded border border-violet-300 bg-white px-2 py-0.5 font-medium text-violet-800 hover:bg-violet-50 disabled:opacity-50"
+          >
+            {asking ? "asking the LLM..." : compare ? "ask again" : "ask the LLM"}
+          </button>
+          {compare && (
+            <button type="button" className="text-sky-700 underline" onClick={() => setCompare(null)}>
+              back to just the template
+            </button>
+          )}
+          {askError && <span className="text-rose-700">{askError}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// template vs LLM, side by side (stacked on small screens)
+function LlmCompare({ ruleScore, compare, model }: { ruleScore: number; compare: RewriteCompare; model: string | null }) {
+  const columns: { label: string; rw: BulletRewrite | null; empty: string }[] = [
+    { label: "Template", rw: compare.template, empty: compare.template.changes[0] ?? "the templates had nothing to change" },
+    { label: model ? `LLM (${model})` : "LLM", rw: compare.llm, empty: compare.error ?? "no usable answer" },
+  ];
+  return (
+    <div>
+      <p className="mb-2 font-medium text-slate-700">{llmVerdict(compare)}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {columns.map(({ label, rw, empty }) => {
+          const gain = rw ? rewriteGain(ruleScore, rw) : null;
+          return (
+            <div key={label} className="rounded border border-sky-200 bg-white p-2">
+              <div className="mb-1 font-semibold text-sky-800">{label}</div>
+              {rw?.text ? (
+                <>
+                  <div className="flex items-start gap-2">
+                    <RewriteText text={rw.text} />
+                    <CopyButton text={rw.text} />
+                  </div>
+                  {gain && <p className="mt-1 text-slate-500">{gain}</p>}
+                </>
+              ) : (
+                <p className="text-slate-500">{empty}</p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {compare.llm && <p className="mt-1.5 text-slate-500">Check the LLM's version only says what you actually did.</p>}
     </div>
   );
 }

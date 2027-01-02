@@ -1,17 +1,18 @@
 // The whole app is one page: form on the left, report on the right.
 import { useEffect, useState } from "react";
 
-import { analyze, API_URL, getCustomSkills, getHealth, getRoles, getSamples } from "./api";
+import { analyze, API_URL, getCustomSkills, getHealth, getLlm, getRoles, getSamples } from "./api";
 import InputForm, { EMPTY_FORM, type FormState } from "./components/InputForm";
 import Report from "./components/Report";
 import { validateInput } from "./format";
-import type { AnalyzeResponse, CustomSkillsResponse, RolePresetInfo, SamplesResponse } from "./types";
+import type { AnalyzeResponse, CustomSkillsResponse, LlmInfo, RolePresetInfo, SamplesResponse } from "./types";
 
 export default function App() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [roles, setRoles] = useState<RolePresetInfo[]>([]);
   const [samples, setSamples] = useState<SamplesResponse | null>(null);
   const [custom, setCustom] = useState<CustomSkillsResponse | null>(null); // your own skill list
+  const [llm, setLlm] = useState<LlmInfo | null>(null); // the server's LLM, if it has one
   const [apiStatus, setApiStatus] = useState<"checking" | "up" | "down">("checking");
   const [report, setReport] = useState<AnalyzeResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -25,6 +26,7 @@ export default function App() {
     getRoles().then(setRoles).catch(() => {});
     getSamples().then(setSamples).catch(() => {});
     getCustomSkills().then(setCustom).catch(() => {});
+    getLlm().then(setLlm).catch(() => {}); // older backend / no LLM -> no "ask the LLM" buttons
   }, []);
 
   // you added / removed a skill: reload the list and re-run the report so it counts right away
@@ -92,7 +94,7 @@ export default function App() {
         </div>
         <div>
           {report ? (
-            <Report report={report} custom={custom} onSkillsChanged={onSkillsChanged} />
+            <Report report={report} custom={custom} onSkillsChanged={onSkillsChanged} llm={llm} />
           ) : (
             <div className="flex h-full min-h-64 items-center justify-center rounded-xl border-2 border-dashed border-slate-200 p-8 text-center text-slate-400">
               Your report shows up here. No resume handy? Use the sample resume and pick a sample posting.

@@ -1,5 +1,13 @@
 // Small display helpers, kept out of the components so they're easy to unit test.
-import type { BulletCheck, BulletRewrite, BulletsReport, CheckStatus, DiscoveredSkill, Evidence } from "./types";
+import type {
+  BulletCheck,
+  BulletRewrite,
+  BulletsReport,
+  CheckStatus,
+  DiscoveredSkill,
+  Evidence,
+  RewriteCompare,
+} from "./types";
 
 export const RESUME_EXTENSIONS = [".pdf", ".docx", ".txt"]; // same as backend/app/parsing.py SUPPORTED
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // same 5 MB limit as the API
@@ -152,6 +160,17 @@ export function rewriteGain(score: number, rewrite: Pick<BulletRewrite, "score_a
   if (rewrite.score_after === null) return null;
   const filled = rewrite.placeholders.length ? " once you fill in the brackets" : "";
   return `${score} → ~${rewrite.score_after}${filled}`;
+}
+
+// one line above the template-vs-LLM columns: which one the rule checks like better.
+// no template text = you'd keep the original, so that's the score to beat
+export function llmVerdict(c: Pick<RewriteCompare, "score" | "template" | "llm" | "error">): string {
+  if (!c.llm) return `No LLM version: ${c.error ?? "it didn't send back anything usable"}. The template one still works.`;
+  const t = c.template.text ? (c.template.score_after ?? c.score) : c.score;
+  const l = c.llm.score_after ?? c.score;
+  if (l > t) return `The LLM's version scores higher (~${l} vs ~${t})`;
+  if (l < t) return `The template scores higher (~${t} vs ~${l}), the LLM's may still read better, your call`;
+  return `Same score (~${l}), pick whichever reads better`;
 }
 
 // hint under the "Bullet quality" score tile

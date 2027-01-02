@@ -4,6 +4,8 @@ import type {
   CustomSkill,
   CustomSkillsResponse,
   HealthResponse,
+  LlmInfo,
+  RewriteCompare,
   RolePresetInfo,
   SamplesResponse,
 } from "./types";
@@ -79,3 +81,12 @@ export const addCustomSkill = (skill: string, category: string, aliases: string[
   });
 export const removeCustomSkill = (skill: string) =>
   request<null>(`/skills/custom/${encodeURIComponent(skill)}`, { method: "DELETE" });
+
+// the "ask the LLM" button: only shown when getLlm() says the server has one
+export const getLlm = () => request<LlmInfo>("/llm");
+export const rewriteWithLlm = (bullet: string, role: string, tense: "past" | "present") =>
+  request<RewriteCompare>("/bullets/rewrite/llm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bullet, role, tense }),
+  });

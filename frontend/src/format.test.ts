@@ -7,6 +7,7 @@ import {
   evidenceText,
   formatScore,
   guessCategory,
+  llmVerdict,
   placeholderParts,
   rewriteGain,
   roleLabel,
@@ -14,7 +15,7 @@ import {
   validateInput,
   verdictBadge,
 } from "./format";
-import type { BulletVerdict } from "./types";
+import type { BulletRewrite, BulletVerdict } from "./types";
 
 const file = (name: string, size = 10) => new File(["x".repeat(size)], name);
 
@@ -202,5 +203,31 @@ describe("rewriteGain", () => {
   });
   it("says nothing when there's no rewrite text to score", () => {
     expect(rewriteGain(45, { score_after: null, placeholders: [] })).toBeNull();
+  });
+});
+
+describe("llmVerdict", () => {
+  const rw = (text: string | null, score_after: number | null, source: "template" | "llm"): BulletRewrite => ({
+    text,
+    score_after,
+    source,
+    changes: [],
+    placeholders: [],
+    alt_verbs: [],
+    tense: "past",
+  });
+  it("says which version the rule checks like better", () => {
+    const base = { score: 40, error: null };
+    expect(llmVerdict({ ...base, template: rw("a", 80, "template"), llm: rw("b", 95, "llm") })).toContain("LLM's version scores higher (~95 vs ~80)");
+    expect(llmVerdict({ ...base, template: rw("a", 95, "template"), llm: rw("b", 80, "llm") })).toContain("template scores higher");
+    expect(llmVerdict({ ...base, template: rw("a", 90, "template"), llm: rw("b", 90, "llm") })).toContain("Same score");
+  });
+  it("compares against the original when the templates had nothing", () => {
+    const c = { score: 60, error: null, template: rw(null, null, "template"), llm: rw("b", 85, "llm") };
+    expect(llmVerdict(c)).toContain("~85 vs ~60");
+  });
+  it("passes the server's reason through when there's no LLM version", () => {
+    const c = { score: 40, error: "the LLM added a number that isn't in your bullet", template: rw("a", 80, "template"), llm: null };
+    expect(llmVerdict(c)).toContain("added a number");
   });
 });

@@ -14,6 +14,8 @@ Endpoints:
     POST /bullets        -> just grade the resume bullets (no job posting needed, classifier blended in)
     POST /bullets/classify -> PyTorch classifier: P(strong) for every bullet, weakest first
     POST /bullets/rewrite -> a suggested rewrite for every weak bullet (templates, or an LLM if one's set up)
+    POST /bullets/rewrite/llm -> one bullet, template rewrite vs the LLM's side by side ("ask the LLM")
+    GET  /llm            -> is an LLM set up on this server (+ the model name)
     POST /ats            -> just the ATS format checks (resume file or text, no job posting needed)
     GET  /samples        -> fake demo resume + a sample posting per role (the web UI's "try a sample")
     POST /skills/extract -> spaCy NER on any text: known skills + skill-looking things we don't know yet
@@ -45,7 +47,7 @@ from .charts import CATEGORY_LABELS
 from .classifier import add_classifier, classifier_report
 from .ner import skills_extract
 from .parsing import SUPPORTED, UnsupportedFileError, extract_text
-from .rewrite import add_rewrites, rewrite_report
+from .rewrite import add_rewrites, compare_rewrite, llm_status, rewrite_report
 from .roles import GENERAL, PRESETS, ROLE_IDS, detect_role, list_presets
 from .samples import load_samples
 from .schemas import (
@@ -62,6 +64,9 @@ from .schemas import (
     DetectRoleRequest,
     DetectRoleResponse,
     HealthResponse,
+    LlmInfo,
+    RewriteCompare,
+    RewriteCompareRequest,
     RewriteReport,
     RewriteRequest,
     RolePresetInfo,
@@ -78,7 +83,7 @@ from .skills_db import (
     remove_custom_skill,
 )
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB is way more than any real resume needs
 MAX_TEXT_CHARS = 100_000  # stops someone pasting a whole novel in as a "job posting"
 RESUME_TYPES = ", ".join(sorted(SUPPORTED))
@@ -235,6 +240,27 @@ def bullets_rewrite(body: RewriteRequest) -> dict:
             _check_text("bullet", b)
         return rewrite_report(bullets=bullets, role=role, use_llm=body.use_llm)
     return rewrite_report(_check_text("resume_text", body.resume_text), role=role, use_llm=body.use_llm)
+
+
+@app.get("/llm", response_model=LlmInfo)
+def llm() -> dict:
+    return llm_status()
+
+
+@app.post("/bullets/rewrite/llm", response_model=RewriteCompare)
+def bullets_rewrite_llm(body: RewriteCompareRequest) -> dict:
+    # the "ask the LLM" button: one bullet, template vs LLM. 503 when there's no LLM at all,
+    # but an LLM that errors / gets caught by the guard is still a 200 with `error` set,
+    # so the web app can show the template next to the reason
+    role = GENERAL.id if body.role == "auto" else body.role
+    if role != GENERAL.id and role not in PRESETS:
+        options = ", ".join([GENERAL.id, *PRESETS])
+        raise HTTPException(status_code=422, detail=f"unknown role {body.role!r}, use one of: {options}")
+    bullet = _check_text("bullet", body.bullet)
+    if not llm_status()["enabled"]:
+        raise HTTPException(status_code=503,
+                            detail="no LLM set up on this server (set RESUME_OPTIMIZER_LLM_URL)")
+    return compare_rewrite(bullet, role=role, tense=body.tense)
 
 
 @app.post("/ats", response_model=AtsReport)

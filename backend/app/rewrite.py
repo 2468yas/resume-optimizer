@@ -20,6 +20,8 @@ Optional LLM hook: rewrite_report(..., llm=fn) where fn(prompt) -> str. llm_from
 builds one for any OpenAI-compatible chat API (Ollama, llama.cpp server, vLLM, OpenAI...)
 if RESUME_OPTIMIZER_LLM_URL is set. Whatever the LLM says goes through a guard: if it
 adds a number that wasn't in your bullet, or rambles, we throw it out and keep the template.
+compare_rewrite() does one bullet, template and LLM side by side (the web app's "ask the LLM"
+button), and rewrite_eval.py scores both on the labeled bullets.
 """
 
 from __future__ import annotations
@@ -289,7 +291,7 @@ def rewrite_bullet(text: str, role: str = "general", tense: str = "past",
     overused: {base verb: how many bullets start with it}, for the "mix up your verbs" note.
 
     Returns {text (None if the templates had nothing to change), changes, placeholders,
-    alt_verbs, score_after, source}.
+    alt_verbs, score_after, source, tense}.
     """
     if role not in ROLE_METRIC:
         role = "general"
@@ -407,6 +409,7 @@ def rewrite_bullet(text: str, role: str = "general", tense: str = "past",
         "alt_verbs": alts,
         "score_after": _score(after) if changed else None,
         "source": "template",
+        "tense": tense,  # what tense the rewrite is in, the "ask the LLM" button sends it back
         "_issues": sorted(issue_codes),  # internal, for the LLM prompt
     }
 
@@ -485,20 +488,43 @@ def build_prompt(original: str, template: str | None, role: str, tense: str, iss
 _NUM_RE = re.compile(r"(?<![A-Za-z\d.\-])\d[\d,.]*")
 
 
-def clean_llm_output(original: str, output: str) -> str | None:
-    """The guard. Returns the cleaned-up bullet, or None if we shouldn't trust it."""
+# why the guard threw an LLM answer out. the eval counts these, the web app shows them
+GUARD_REASONS = {
+    "empty": "the LLM sent back nothing",
+    "too_long": f"the LLM's answer was over {LLM_MAX_WORDS} words",
+    "made_up_number": "the LLM added a number that isn't in your bullet",
+}
+
+
+def check_llm_output(original: str, output: str) -> tuple[str | None, str | None]:
+    """The guard. Returns (cleaned-up bullet, None) or (None, reason code from GUARD_REASONS)."""
     lines = [ln.strip() for ln in (output or "").splitlines() if ln.strip()]
     if not lines:
-        return None
+        return None, "empty"
     s = re.sub(r"^(?:[-*•]\s*|\d+[.)]\s*)", "", lines[0]).strip().strip('"\'`').strip()
-    if not s or len(s.split()) > LLM_MAX_WORDS:
-        return None
+    if not s:
+        return None, "empty"
+    if len(s.split()) > LLM_MAX_WORDS:
+        return None, "too_long"
     # every number outside [placeholders] has to already be in the original bullet
     known = {n.rstrip(".,") for n in _NUM_RE.findall(original)}
     for n in _NUM_RE.findall(_PLACEHOLDER_RE.sub("", s)):
         if n.rstrip(".,") not in known:
-            return None
-    return s
+            return None, "made_up_number"
+    return s, None
+
+
+def clean_llm_output(original: str, output: str) -> str | None:
+    """Same guard, just the bullet (None = don't trust it)."""
+    return check_llm_output(original, output)[0]
+
+
+def llm_status() -> dict:
+    """Is an LLM set up on this server? The web app only shows the "ask the LLM" button if so.
+    Just the model name goes out, never the URL or key."""
+    if not os.environ.get("RESUME_OPTIMIZER_LLM_URL", "").strip():
+        return {"enabled": False, "model": None}
+    return {"enabled": True, "model": os.environ.get("RESUME_OPTIMIZER_LLM_MODEL", "llama3.2")}
 
 
 def llm_from_env() -> Callable[[str], str] | None:
@@ -530,6 +556,32 @@ def llm_from_env() -> Callable[[str], str] | None:
     return call
 
 
+def llm_rewrite(original: str, template: dict, role: str, tense: str,
+                llm: Callable[[str], str]) -> tuple[dict | None, str | None, str | None]:
+    """Ask the LLM for one bullet. template = rewrite_bullet()'s result (goes in the prompt).
+    Returns (rewrite dict shaped like the template one, error message, guard reason code).
+    Exactly one of rewrite / error is set."""
+    try:
+        out = llm(build_prompt(original, template["text"], role, tense, template.get("_issues", [])))
+    except Exception as e:  # network down, bad key, timeout... caller keeps the template one
+        return None, f"{type(e).__name__}: {e}", None
+    clean, reason = check_llm_output(original, out)
+    if clean is None:
+        return None, GUARD_REASONS[reason], reason
+    base = classify_verb(clean.split(" ", 1)[0])[0]
+    return {
+        "text": clean,
+        "changes": ["rewritten by the LLM - check it only says what you actually did"],
+        "placeholders": list(dict.fromkeys(_PLACEHOLDER_RE.findall(clean))),
+        # same verb ideas as the template, minus the one the LLM already used
+        "alt_verbs": [conjugate(v, tense) for v in ROLE_VERBS.get(role, ROLE_VERBS["general"])
+                      if v != base][:ALT_VERBS_SHOWN],
+        "score_after": _score(check_bullet(_filled(clean), role=role)),
+        "source": "llm",
+        "tense": tense,
+    }, None, None
+
+
 def _apply_llm(bullets: list[dict], originals: list[str], tenses: list[str], role: str,
                llm: Callable[[str], str]) -> tuple[int, str | None]:
     """Swap template rewrites for LLM ones where the LLM gives something usable.
@@ -540,20 +592,45 @@ def _apply_llm(bullets: list[dict], originals: list[str], tenses: list[str], rol
         if rw is None or calls >= MAX_LLM_BULLETS:
             continue
         calls += 1
-        try:
-            out = llm(build_prompt(original, rw["text"], role, tense, rw["_issues"]))
-        except Exception as e:  # network down, bad key, timeout... keep the template one
-            error = f"{type(e).__name__}: {e}"
+        new, err, reason = llm_rewrite(original, rw, role, tense, llm)
+        if new is None:
+            # reason set = the guard threw it out, otherwise the call itself failed
+            error = f"the LLM's answer didn't pass the checks ({err}), kept the template" if reason else err
             continue
-        clean = clean_llm_output(original, out)
-        if clean is None:
-            error = "the LLM's answer didn't pass the checks (made-up numbers or too long), kept the template"
-            continue
-        rw.update(text=clean, source="llm", placeholders=list(dict.fromkeys(_PLACEHOLDER_RE.findall(clean))),
-                  score_after=_score(check_bullet(_filled(clean), role=role)),
-                  changes=["rewritten by the LLM - check it only says what you actually did"])
+        new.pop("alt_verbs")  # keep the template's verb ideas, same as before
+        rw.update(new)
         used += 1
     return used, error
+
+
+def compare_rewrite(text: str, role: str = "general", tense: str = "past",
+                    llm: Callable[[str], str] | None = None) -> dict:
+    """For the web app's "ask the LLM" button: the template rewrite and the LLM's, side by side.
+
+    One bullet at a time on purpose: you click it for the bullet you care about, instead of
+    waiting on 25 LLM calls for the whole resume. llm=None -> llm_from_env().
+    If the LLM fails (or its answer fails the guard) you still get the template + the reason.
+    """
+    if role not in ROLE_METRIC:
+        role = "general"
+    text = text.strip()
+    template = rewrite_bullet(text, role=role, tense=tense)
+    issues = template["_issues"]
+    hook = llm or llm_from_env()
+    if hook is None:
+        result, error = None, "no LLM set up on this server (set RESUME_OPTIMIZER_LLM_URL)"
+    else:
+        result, error, _ = llm_rewrite(text, template, role, tense, hook)
+    template.pop("_issues")
+    return {
+        "text": text,
+        "role": role,
+        "score": _score(check_bullet(text, role=role)),  # rules-only score of the original
+        "issues": issues,
+        "template": template,
+        "llm": result,
+        "error": error,
+    }
 
 
 def rewrite_report(resume_text: str | None = None, bullets: list[str] | None = None,
